@@ -63,13 +63,13 @@ glide/
     glide-platform/   Platform trait + linux/ impl (macos/ later)
   app/                Tauri 2 shell + web UI
   cli/                `glide` binary: daemon | toggle | stop | say "<text>" | status
-  gnome-extension/    window list/focus/move over D-Bus
+  gnome-extension/    window List/Focus + PlacePill over D-Bus (arrives in step 6)
 ```
 
 ### 3.2 Units and their interfaces
 
 **trigger** (`glide-voice`)
-- Hotkey: registered through the `org.freedesktop.portal.GlobalShortcuts` portal. If that's unavailable, setup adds a GNOME custom keybinding that runs `glide toggle`. The CLI talks to the running app over a Unix socket at `$XDG_RUNTIME_DIR/glide.sock`.
+- Hotkey: registered through the `org.freedesktop.portal.GlobalShortcuts` portal. If that's unavailable, setup adds a GNOME custom keybinding that runs `glide toggle`. The CLI talks to the running host (daemon or app) over a Unix socket at `$XDG_RUNTIME_DIR/glide.sock`.
 - Stop hotkey: default `<Super>Escape`. A plain Esc Esc can't be captured globally on Wayland.
 - Wake words: sherpa-onnx keyword spotting (streaming Zipformer KWS, ~3 MB). Phrases are typed as text in settings, with no training. Several phrases and a sensitivity setting are allowed. Off by default. When enabled, the mic stays open and only the KWS model runs.
 - Emits `TriggerEvent::{Start, Stop}`.
@@ -85,7 +85,7 @@ glide/
 - States: `Idle → Listening → Transcribing → Thinking/Acting → (AwaitingConfirm) → Speaking → Idle`.
 - Owns the active backend session. Keeps it warm and resets after `idle_reset_min` (default 10) minutes of no use. The user can also say "new conversation".
 - Speaking overlaps with Thinking/Acting (TTS plays while the agent works). A `speaking` flag is tracked alongside the main state, not as a separate step.
-- Trigger while busy (Thinking, Acting or speaking): stop TTS immediately and start Listening; the agent keeps working. If the utterance is a stop phrase ("stop", "cancel", "ruko"), cancel the turn. Otherwise queue it as a follow-up message, sent once the current turn finishes (Claude stream-json accepts queued input; other backends receive it as the next turn).
+- Trigger while busy (Thinking, Acting or speaking): stop TTS immediately and start Listening; the agent keeps working. If the utterance is a stop phrase ("stop", "cancel"; Hindi phrases like "ruko" wait for v2), cancel the turn. Otherwise queue it as a follow-up message, sent once the current turn finishes (Claude stream-json accepts queued input; other backends receive it as the next turn).
 - Trigger while AwaitingConfirm: the utterance is treated as the yes/no answer.
 - Cancel (stop hotkey, "stop", ✕ in the pill): backend `cancel()`, flush TTS, platform `release_all_inputs()`.
 - Publishes `UiEvent`s to the event bus: state, transcript, assistant text delta, tool activity, confirm request, error.
@@ -243,7 +243,7 @@ Latency target from end of speech to first action or spoken word: **under 1 s of
 1. Workspace + `glide-core::Runtime` + `glide daemon` / `glide say` → Claude Code backend (stream-json, read-only allow list) → streamed Edge TTS. Output appears in the terminal.
 2. Voice input: cpal + VAD + Parakeet + hotkey (portal / GNOME keybinding fallback running `glide toggle`).
 3. Safety: glide-mcp with `approve`/`confirm`, rule engine, **voice-only** confirmation (the prompt is also printed in the daemon log), stop and cancel, action log. Claude Code gets its full tool set from here on.
-4. Tauri 2 app embedding the Runtime: pill (adds click confirmation), tray, settings, first-run wizard.
+4. Tauri 2 app embedding the Runtime: pill (adds click confirmation), tray, settings, first-run wizard. Until step 6 the pill is a normal window (no fixed position or on-top).
 5. Backends: Codex app-server, Gemini, ApiLoop (OpenAI-compatible + Anthropic, which covers Ollama/LM Studio).
 6. Screen control: portals, PipeWire, input, AT-SPI, GNOME extension, takeover detection.
 7. User-defined wake words through sherpa-onnx KWS.
