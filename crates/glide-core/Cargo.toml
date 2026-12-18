@@ -16,3 +16,6 @@ async-trait.workspace = true
 tracing.workspace = true
 toml.workspace = true
 dirs.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
