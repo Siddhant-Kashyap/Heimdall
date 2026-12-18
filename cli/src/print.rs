@@ -1,0 +1,45 @@
+//! Terminal rendering of runtime events.
+
+use std::io::Write;
+
+use glide_core::UiEvent;
+
+#[derive(Default)]
+pub struct Printer {
+    mid_line: bool,
+}
+
+impl Printer {
+    pub fn print(&mut self, ev: &UiEvent) {
+        let mut out = std::io::stdout().lock();
+        match ev {
+            UiEvent::TurnStarted { text, .. } => {
+                let _ = writeln!(out, "\x1b[1m› {text}\x1b[0m");
+                self.mid_line = false;
+            }
+            UiEvent::AssistantDelta { text, .. } => {
+                let _ = write!(out, "{text}");
+                self.mid_line = !text.ends_with('\n');
+            }
+            UiEvent::Activity { text, .. } => {
+                self.end_line(&mut out);
+                let _ = writeln!(out, "\x1b[2m  ⚙ {text}\x1b[0m");
+            }
+            UiEvent::TurnEnded { outcome, .. } => {
+                self.end_line(&mut out);
+                if outcome != "done" {
+                    let _ = writeln!(out, "\x1b[31m  ✗ {outcome}\x1b[0m");
+                }
+                let _ = writeln!(out);
+            }
+        }
+        let _ = out.flush();
+    }
+
+    fn end_line(&mut self, out: &mut impl Write) {
+        if self.mid_line {
+            let _ = writeln!(out);
+            self.mid_line = false;
+        }
+    }
+}
