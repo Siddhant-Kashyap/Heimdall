@@ -4,7 +4,8 @@ Talk to your Linux computer; the AI agent you already have does the work.
 
 Glide is a fast, open-source voice layer written in Rust. It ships no model of its own. It drives what you already use: **Claude Code**, **Codex**, a **local model** (Ollama, LM Studio, llama.cpp), or **any API** (OpenAI-compatible or Anthropic).
 
-- **Voice in:** Parakeet TDT 0.6B speech-to-text runs on your machine (~0.2 s to understand a sentence). Use a hotkey (Super+G) or your own wake word ("hey glide"), which is off by default.
+- **Voice in:** Parakeet TDT 0.6B speech-to-text runs on your machine (~0.2 s to understand a sentence). Use a hotkey (Super+G) or your own wake word ("hey glide"), which is off by default. "Hey Glide, what time is it?" works in one breath.
+- **Talk over it:** start speaking while Glide is thinking or talking and it pauses to listen. Say "stop", change your mind ("make it shorter instead") or ask something else; it remembers what it was doing and how much you had heard. Glide's own voice is removed from the microphone (PipeWire's WebRTC echo canceller). Turn it off with `barge_in = false` under `[voice]`.
 - **Voice out:** Edge TTS, spoken sentence by sentence as the reply streams. Voices: Andrew, Ava, Neerja, Prabhat.
 - **Safe autonomy:** safe actions just run. Risky ones (delete, overwrite, sudo, installs, …) ask "Should I …?" first; answer by voice, by click or with `glide confirm`. Every action is logged.
 - **Screen control:** the agent reads the focused window as text through accessibility (AT-SPI) and presses buttons by number, which is fast and exact. When an app has no accessibility info, it falls back to screenshots and clicks, typing, scrolling, shortcuts, switching windows and opening apps. This works through Glide's GNOME Shell extension, so there are no portal permission prompts. Clicks on things like Send, Delete or Pay, and anything typed into a terminal, go through the same safety check.
@@ -26,7 +27,7 @@ Then press **Super+G** and speak. **Shift+Super+G** (or saying "stop") stops Gli
 glide say "how big is my Downloads folder?"   # type instead of talk
 glide use codex                                # or: claude, api --url … --model …
 glide voice ava                                # andrew · ava · neerja · prabhat
-glide wake "hey glide"                         # optional wake word
+glide wake "hey glide"                         # optional wake word (keeps the microphone open)
 glide immersive                                # hand-gesture mode (needs Chrome or Chromium)
 ```
 

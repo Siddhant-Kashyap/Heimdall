@@ -165,9 +165,9 @@ async fn main() -> Result<()> {
                     false => println!("wake words: {}", cfg.voice.wake_words.join(", ")),
                 }
             } else {
-                // Validate against the model before saving.
-                glide_voice::WakeWords::load(&cfg.wake_model_dir(), &phrases, cfg.voice.wake_sensitivity)
-                    .context("that phrase can't be used (run `glide setup` first if the model is missing)")?;
+                if phrases.iter().any(|p| p.chars().filter(|c| c.is_alphabetic()).count() < 5) {
+                    bail!("that phrase is too short: it would go off by accident. Try \"hey glide\".");
+                }
                 cfg.voice.wake_words = phrases;
                 cfg.save()?;
                 println!("✓ wake words: {}. Restart `glide daemon` to apply.", cfg.voice.wake_words.join(", "));
@@ -205,7 +205,8 @@ async fn daemon() -> Result<()> {
         None
     } else {
         let setup = glide_core::wake::WakeSetup {
-            model_dir: cfg.wake_model_dir(),
+            vad_model: glide_core::paths::vad_model(),
+            context_wav: cfg.stt_model_dir().join("test_wavs/0.wav"),
             phrases: cfg.voice.wake_words.clone(),
             sensitivity: cfg.voice.wake_sensitivity,
         };

@@ -1,9 +1,11 @@
 //! Glide core: configuration and the runtime that ties voice and agents together.
 
 pub mod a11y;
+mod barge;
 pub mod confirm;
 pub mod immersive;
 pub mod config;
+mod convo;
 pub mod paths;
 pub mod prompt;
 pub mod runtime;
@@ -96,10 +98,21 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
         stt_threads: cfg.voice.stt_threads,
         vad_model: paths::vad_model(),
         listen: ListenConfig { end_silence_ms: cfg.voice.end_silence_ms, ..ListenConfig::default() },
+        wake_words: cfg.voice.wake_words.clone(),
     });
     let rt = Runtime::start_with_voice(backend, tts, voice);
     host.attach(&rt);
     rt.keep_mcp(mcp);
+    if listen && cfg.voice.barge_in {
+        barge::start(
+            &rt,
+            barge::BargeSetup {
+                runtime_dir: paths::runtime_dir(),
+                vad_model: paths::vad_model(),
+                listen: ListenConfig { end_silence_ms: cfg.voice.end_silence_ms, ..ListenConfig::default() },
+            },
+        );
+    }
     Ok(rt)
 }
 

@@ -71,7 +71,7 @@ glide/
 **trigger** (`glide-voice`)
 - Hotkey: registered through the `org.freedesktop.portal.GlobalShortcuts` portal. If that's unavailable, setup adds a GNOME custom keybinding that runs `glide toggle`. The CLI talks to the running host (daemon or app) over a Unix socket at `$XDG_RUNTIME_DIR/glide.sock`.
 - Stop hotkey: default `<Super>Escape`. A plain Esc Esc can't be captured globally on Wayland.
-- Wake words: sherpa-onnx keyword spotting (streaming Zipformer KWS, ~3 MB). Phrases are typed as text in settings, with no training. Several phrases and a sensitivity setting are allowed. Off by default. When enabled, the mic stays open and only the KWS model runs.
+- Wake words: each stretch of speech is transcribed locally with Parakeet and its opening compared by sound with the phrases (see the build notes). Phrases are plain text, no training. Several phrases and a sensitivity setting are allowed. Off by default; when on, the mic stays open and speech not meant for Glide is dropped.
 - Emits `TriggerEvent::{Start, Stop}`.
 
 **stt** (`glide-voice`)
@@ -199,6 +199,7 @@ hotkey = "<Super>g"            # <Super>space is GNOME's input-source switch
 stop_hotkey = "<Shift><Super>g"  # <Super>Escape is mutter's restore-shortcuts
 wake_words = []              # empty = off
 wake_sensitivity = 0.5
+barge_in = true             # listen while Glide thinks or speaks
 tts = true
 tts_voice = "en-IN-NeerjaNeural"
 tts_rate = "+10%"
@@ -246,7 +247,7 @@ Latency target from end of speech to first action or spoken word: **under 1 s of
 4. Tauri 2 app embedding the Runtime: pill (adds click confirmation), tray, settings, first-run wizard. Until step 6 the pill is a normal window (no fixed position or on-top).
 5. Backends: Codex app-server, Gemini, ApiLoop (OpenAI-compatible + Anthropic, which covers Ollama/LM Studio).
 6. Screen control: portals, PipeWire, input, AT-SPI, GNOME extension, takeover detection.
-7. User-defined wake words through sherpa-onnx KWS.
+7. User-defined wake words.
 8. **Immersive mode** (own spec before building): full-screen mirrored webcam view with a futuristic overlay; local MediaPipe hand tracking; gestures (pinch = grab, spread = open/expand, palm = release, swipe = dismiss) to grab app icons and open them, and to move/resize real windows through the step-6 GNOME extension. Voice works alongside.
 
 Later, as separate specs: macOS platform impl; Android (Tauri 2 mobile, Moonshine or a small local model, or an API).
@@ -278,7 +279,7 @@ This spec covers 7 build steps. Write **one implementation plan per step** (step
 - **Codex** runs as `codex app-server` (one warm process, one thread). Approval requests (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, MCP elicitation) go to the same rule engine and log as Claude's approve tool (`glide_mcp::decide`). Commentary text is shown as activity and not spoken; only `final_answer` text is spoken. A live turn takes ~5 s; context carries across turns.
 - **API / local models** (`backend.active = "api"`): Glide's own loop speaks OpenAI-compatible SSE (Ollama, LM Studio, llama.cpp, OpenRouter, Groq, OpenAI) or Anthropic Messages. Tools: `run_shell`, `read_file`, `write_file`, all checked by the rules. Shell output goes to a temp file, not a pipe, so `setsid -f` GUI apps can't hang the turn. A cancelled or failed turn is rolled back out of the history. `glide use api --url … --model … --key-env …` switches.
 - **Gemini CLI** is deferred: it is not installed here, so there's nothing to test against.
-- **Wake words** use sherpa-onnx KWS (gigaspeech 3.3M zipformer, 3 MB). Phrases are plain text, encoded with a built-in SentencePiece unigram (Viterbi) encoder over the `bpe.model` vocabulary; this matches the model's reference encodings. "hey glide" is detected on 3 TTS voices (US, IN, GB) and not on unrelated audio. Wake is off by default (`glide wake "hey glide"` turns it on). Caveat: an always-open mic switches Bluetooth headsets to the call profile.
+- **Wake words** first used sherpa-onnx KWS, replaced below: on a real microphone it missed most attempts. Caveat: an always-open mic switches Bluetooth headsets to the call profile.
 
 ### Build notes: notch UI and screen control (2026-12-18)
 
@@ -316,3 +317,13 @@ This spec covers 7 build steps. Write **one implementation plan per step** (step
 - Modes: `glide immersive` shows the launcher (starting it if needed). `--toggle` (the hotkey) goes off → launcher, desktop → launcher, launcher → off. `--off` turns it off. Turning off hides the window at once, then sends SIGTERM to Chrome's process group and SIGKILL after 2 s.
 - Without the extension, desktop mode is impossible, so opening an app ends immersive mode with a notice.
 - The agent's `window` tool (close, minimize, maximize, restore, focus, move, resize, by app, title or id) shares the extension's window actions. It handles Mutter 18's argument-less `maximize()`/`unmaximize()` as well as the older flags API.
+
+### Talking over Glide, and the wake word
+
+- **Echo:** a private `pipewire -c` helper runs `echo-cancel` (WebRTC, monitor mode), so default devices are untouched. It needs about 3 s of Glide's speech to adapt. While both talk, it leaves only 0.2–0.4 s scraps of the user.
+- **So Glide pauses first and decides after** (`barge.rs`). A scrap above a loudness floor pauses speech; the microphone is then clean. Glide's leftovers end at the pause and a person talks on, so only speech that outlasts the pause by 0.35 s counts as a request. Shorter sounds can only be a "stop". One- or two-word phrases are ignored while busy unless said by name ("Hey Glide, louder"). Otherwise Glide carries on where it paused.
+- **Context** (`convo.rs`): the next prompt carries a note with the interrupted request, the steps already started and what the user had heard. This works the same for every backend.
+- Spoken interruptions never answer a yes/no question, and typed requests never open the microphone.
+- **Wake word:** matched on Parakeet's text with sound-alike spellings ("Hey Glyde", "Eight line"). Short phrases are retried with a second of other speech appended, which the model transcribes better. Recordings keep 0.4 s of lead-in so soft first sounds are not clipped.
+- **Known limits:** with loud speakers a single "stop" is sometimes missed and Glide may pause briefly for its own voice. Headphones avoid both.
+- `GLIDE_MIC_NODE` and `GLIDE_SPEAKER_NODE` point Glide at virtual devices for tests; `cargo run -p glide-voice --example probe` shows what the microphone triggers.

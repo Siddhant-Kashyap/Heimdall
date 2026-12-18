@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-pub const WAKE_MODEL: &str = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -145,6 +144,8 @@ pub struct VoiceConfig {
     pub stt_threads: i32,
     /// Silence that ends an utterance.
     pub end_silence_ms: u32,
+    /// Listen while Glide works on a spoken request or speaks, so you can talk over it.
+    pub barge_in: bool,
     pub tts: bool,
     pub tts_voice: String,
     pub tts_rate: String,
@@ -165,6 +166,7 @@ impl Default for VoiceConfig {
             stt_model: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8".into(),
             stt_threads: 4,
             end_silence_ms: 700,
+            barge_in: true,
             tts: true,
             tts_voice: "en-IN-NeerjaNeural".into(),
             tts_rate: "+10%".into(),
@@ -214,10 +216,6 @@ impl Config {
 
     pub fn default_toml() -> String {
         toml::to_string_pretty(&Config::default()).expect("default config serializes")
-    }
-
-    pub fn wake_model_dir(&self) -> std::path::PathBuf {
-        crate::paths::models_dir().join(WAKE_MODEL)
     }
 
     pub fn stt_model_dir(&self) -> PathBuf {

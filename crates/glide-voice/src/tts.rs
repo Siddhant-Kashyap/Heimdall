@@ -37,6 +37,8 @@ pub enum PlayerMsg {
     Audio(u64, Vec<u8>),
     Skip(u64),
     Stop(u64),
+    /// Hold (true) or continue (false) speech; chimes still play.
+    Pause(bool),
     Chime(Chime),
 }
 
@@ -59,6 +61,10 @@ struct Inner {
     next_id: Arc<AtomicU64>,
     /// (next id the player is waiting for, sink is empty)
     progress: watch::Receiver<(u64, bool)>,
+    /// First sentence that is not yet playing.
+    started: Arc<AtomicU64>,
+    /// Recent sentences, for knowing what the user has heard.
+    recent: std::sync::Mutex<std::collections::VecDeque<(u64, String)>>,
     voice: std::sync::Mutex<String>,
     rate: String,
 }
@@ -113,9 +119,11 @@ impl Tts {
         let next_id = Arc::new(AtomicU64::new(0));
         let (player_tx, player_rx) = stdmpsc::channel();
         let (progress_tx, progress) = watch::channel((0u64, true));
+        let started = Arc::new(AtomicU64::new(0));
+        let started2 = started.clone();
         std::thread::Builder::new()
             .name("glide-player".into())
-            .spawn(move || player_thread(player_rx, progress_tx))
+            .spawn(move || player_thread(player_rx, progress_tx, started2))
             .expect("spawn player thread");
         let (req_tx, req_rx) = mpsc::unbounded_channel();
         tokio::spawn(supervisor(cfg.clone(), req_rx, player_tx.clone()));
@@ -125,6 +133,8 @@ impl Tts {
                 player_tx,
                 next_id,
                 progress,
+                started,
+                recent: Default::default(),
                 voice: std::sync::Mutex::new(cfg.voice),
                 rate: cfg.rate,
             })),
@@ -150,6 +160,13 @@ impl Tts {
     pub fn speak(&self, sentence: &str) {
         let Some(i) = &self.inner else { return };
         let id = i.next_id.fetch_add(1, Ordering::SeqCst);
+        {
+            let mut r = i.recent.lock().unwrap();
+            r.push_back((id, sentence.to_string()));
+            while r.len() > 40 {
+                r.pop_front();
+            }
+        }
         let voice = i.voice.lock().unwrap().clone();
         let line = json!({"id": id, "text": sentence, "voice": voice, "rate": i.rate}).to_string();
         if i.req_tx.send((id, line)).is_err() {
@@ -162,6 +179,33 @@ impl Tts {
         let Some(i) = &self.inner else { return };
         let floor = i.next_id.load(Ordering::SeqCst);
         let _ = i.player_tx.send(PlayerMsg::Stop(floor));
+    }
+
+    /// Hold speech where it is. New sentences queue up behind it.
+    pub fn pause(&self) {
+        if let Some(i) = &self.inner {
+            let _ = i.player_tx.send(PlayerMsg::Pause(true));
+        }
+    }
+
+    /// Continue after [`Tts::pause`].
+    pub fn resume(&self) {
+        if let Some(i) = &self.inner {
+            let _ = i.player_tx.send(PlayerMsg::Pause(false));
+        }
+    }
+
+    /// Marks a point in the speech queue, for [`Tts::heard_since`].
+    pub fn mark(&self) -> u64 {
+        self.inner.as_ref().map_or(0, |i| i.next_id.load(Ordering::SeqCst))
+    }
+
+    /// What has been spoken aloud since `mark`, including the sentence playing now.
+    pub fn heard_since(&self, mark: u64) -> String {
+        let Some(i) = &self.inner else { return String::new() };
+        let started = i.started.load(Ordering::SeqCst);
+        let r = i.recent.lock().unwrap();
+        r.iter().filter(|(id, _)| *id >= mark && *id < started).map(|(_, s)| s.trim()).collect::<Vec<_>>().join(" ")
     }
 
     /// Play a short tone now (does not wait for queued speech).
@@ -297,7 +341,7 @@ async fn supervisor(
                 },
                 frame = w.frames.recv() => match frame {
                     Some(msg) => {
-                        let id = match &msg { PlayerMsg::Audio(id, _) | PlayerMsg::Skip(id) | PlayerMsg::Stop(id) => *id, PlayerMsg::Chime(_) => continue };
+                        let id = match &msg { PlayerMsg::Audio(id, _) | PlayerMsg::Skip(id) | PlayerMsg::Stop(id) => *id, PlayerMsg::Chime(_) | PlayerMsg::Pause(_) => continue };
                         if matches!(msg, PlayerMsg::Audio(..)) { failures = 0; }
                         outstanding.remove(&id);
                         let _ = player.send(msg);
@@ -321,17 +365,19 @@ async fn supervisor(
     }
 }
 
-fn player_thread(rx: stdmpsc::Receiver<PlayerMsg>, progress: watch::Sender<(u64, bool)>) {
+fn player_thread(rx: stdmpsc::Receiver<PlayerMsg>, progress: watch::Sender<(u64, bool)>, started: Arc<AtomicU64>) {
     let output = rodio::OutputStream::try_default()
         .map_err(|e| e.to_string())
         .and_then(|(stream, handle)| {
-            rodio::Sink::try_new(&handle).map(|s| (stream, s)).map_err(|e| e.to_string())
+            let sinks = rodio::Sink::try_new(&handle).and_then(|s| Ok((s, rodio::Sink::try_new(&handle)?)));
+            sinks.map(|s| (stream, s)).map_err(|e| e.to_string())
         });
-    let (_stream, sink) = match output {
-        Ok(o) => (Some(o.0), Some(o.1)),
+    // Chimes get their own sink so they sound even while speech is paused.
+    let (_stream, sink, chimes) = match output {
+        Ok((o, (speech, chimes))) => (Some(o), Some(speech), Some(chimes)),
         Err(e) => {
             tracing::warn!("no audio output ({e}); voice disabled");
-            (None, None)
+            (None, None, None)
         }
     };
     let mut next_play = 0u64;
@@ -352,8 +398,13 @@ fn player_thread(rx: stdmpsc::Receiver<PlayerMsg>, progress: watch::Sender<(u64,
                 pending.retain(|k, _| *k >= floor);
                 next_play = next_play.max(floor);
             }
-            Ok(PlayerMsg::Chime(c)) => {
+            Ok(PlayerMsg::Pause(p)) => {
                 if let Some(s) = &sink {
+                    if p { s.pause() } else { s.play() }
+                }
+            }
+            Ok(PlayerMsg::Chime(c)) => {
+                if let Some(s) = &chimes {
                     use rodio::Source;
                     let (freq, ms) = match c {
                         Chime::Listen => (880.0, 90),
@@ -381,6 +432,9 @@ fn player_thread(rx: stdmpsc::Receiver<PlayerMsg>, progress: watch::Sender<(u64,
             next_play += 1;
         }
         let empty = sink.as_ref().map_or(true, |s| s.empty());
+        // Everything handed over except what still waits behind the one playing.
+        let waiting = sink.as_ref().map_or(0, |s| s.len().saturating_sub(1)) as u64;
+        started.store(next_play.saturating_sub(waiting), Ordering::SeqCst);
         progress.send_if_modified(|p| {
             let new = (next_play, empty);
             let changed = *p != new;

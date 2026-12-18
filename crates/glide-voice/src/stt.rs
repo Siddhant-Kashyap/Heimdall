@@ -58,3 +58,9 @@ impl Stt {
         stream.get_result().map(|r| r.text.trim().to_string()).unwrap_or_default()
     }
 }
+
+/// Reads a 16 kHz mono WAV file (None if missing or another format).
+pub fn read_wav(path: &std::path::Path) -> Option<Vec<f32>> {
+    let w = sherpa_onnx::Wave::read(path.to_str()?)?;
+    (w.sample_rate() == SAMPLE_RATE).then(|| w.samples().to_vec())
+}
