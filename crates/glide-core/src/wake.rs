@@ -205,7 +205,9 @@ pub(crate) fn after_wake(text: &str, phrases: &[String], sensitivity: f32) -> Op
             // "hey guys" and the like are greetings to someone else.
             let alone = n == words.len();
             let other = ["guys", "guy", "girl", "girls", "dude", "there", "man"].contains(&heard[n - 1].1.as_str());
-            let need = 0.88 - 0.2 * s - if alone && !other { 0.16 } else { 0.0 };
+            // A one-word phrase has too many neighbours for that ("Jarvis", "Travis").
+            let slack = if alone && !other && pw.len() > 1 { 0.16 } else { 0.0 };
+            let need = 0.88 - 0.2 * s - slack;
             let sim = similarity(&sound(heard), &target);
             if sim >= need && best.is_none_or(|(b, _)| sim > b) {
                 best = Some((sim, words[n - 1].0));
@@ -241,6 +243,19 @@ mod tests {
             "Yes.", "Hello.", "Hey there.", "I like it.", "Headlights are on", "Hey, can you pass the salt?", "Hey Google, play music",
             "Eight lines of code", "Good night.", "He lied to me", "Thank you.",
         ] {
+            assert_eq!(after(t), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn one_word_phrase() {
+        let p = ["jarvis".to_string()];
+        let after = |t: &str| after_wake(t, &p, 0.5);
+        for t in ["Jarvis", "Jarvis?", "Jervis.", "Jarvis!"] {
+            assert_eq!(after(t).as_deref(), Some(""), "{t}");
+        }
+        assert_eq!(after("Jarvis, what time is it?").as_deref(), Some("what time is it?"));
+        for t in ["Travis.", "Travis is here.", "The service was great.", "Service.", "Harvest season", "Can this", "Nervous.", "Java is slow", "Just this", "Charles"] {
             assert_eq!(after(t), None, "{t}");
         }
     }
