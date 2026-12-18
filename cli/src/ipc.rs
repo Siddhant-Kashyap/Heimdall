@@ -12,7 +12,17 @@ pub enum Request {
     Toggle,
     Answer { yes: bool },
     /// Stream every event (after a status line) until the client hangs up. Used by the notch UI.
-    Watch,
+    /// With `hands`, the client (the GNOME Shell extension) also serves screen requests.
+    Watch {
+        #[serde(default)]
+        hands: bool,
+    },
+    /// Run one screen request through the shell extension (testing/debugging).
+    Screen {
+        method: String,
+        #[serde(default)]
+        params: serde_json::Value,
+    },
     /// Switch voice: a preset name (andrew, ava, neerja, prabhat), "next", or an Edge voice id.
     Voice { name: String },
 }
@@ -37,6 +47,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"stop"}"#).unwrap(), Request::Stop);
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"status"}"#).unwrap(), Request::Status);
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"toggle"}"#).unwrap(), Request::Toggle);
+        assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"watch"}"#).unwrap(), Request::Watch { hands: false });
+        assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"watch","hands":true}"#).unwrap(), Request::Watch { hands: true });
         let s = serde_json::to_string(&Reply::Status { busy: false, listening: true, backend: "claude".into(), voice: "ava".into() }).unwrap();
         assert_eq!(s, r#"{"type":"status","busy":false,"listening":true,"backend":"claude","voice":"ava"}"#);
     }

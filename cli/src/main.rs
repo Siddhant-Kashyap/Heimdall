@@ -70,6 +70,12 @@ enum Cmd {
     Notch,
     /// Undo `glide install` (keeps config and models).
     Uninstall,
+    /// Drive the screen directly (for testing): glide screen list_windows | screenshot | open_app '{"name":"Files"}' …
+    Screen {
+        method: String,
+        #[arg(default_value = "{}")]
+        params: String,
+    },
     /// Choose the speaking voice: andrew, ava, neerja, prabhat, next (or an Edge voice id).
     /// Without a name, lists the voices. Switches instantly if the daemon is running.
     Voice { name: Option<String> },
@@ -121,6 +127,16 @@ async fn main() -> Result<()> {
         Cmd::Status => simple(Request::Status).await,
         Cmd::Setup => setup::run().await,
         Cmd::Voice { name } => voice_cmd(name).await,
+        Cmd::Screen { method, params } => {
+            let params: serde_json::Value = serde_json::from_str(&params).context("params must be JSON")?;
+            let Some(stream) = connect().await else { bail!("glide daemon is not running") };
+            let (r, mut w) = stream.into_split();
+            write_json(&mut w, &Request::Screen { method, params }).await?;
+            let mut line = String::new();
+            BufReader::new(r).read_line(&mut line).await?;
+            println!("{}", line.trim());
+            Ok(())
+        }
         Cmd::Install => install::install().await,
         Cmd::Notch => install::install_notch().await,
         Cmd::Uninstall => install::uninstall().await,
@@ -228,8 +244,9 @@ async fn daemon() -> Result<()> {
 
 async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
     let (r, mut w) = stream.into_split();
+    let mut reader = BufReader::new(r);
     let mut line = String::new();
-    BufReader::new(r).read_line(&mut line).await?;
+    reader.read_line(&mut line).await?;
     let req: Request = serde_json::from_str(line.trim()).context("bad request")?;
     match req {
         Request::Say { text } => {
@@ -289,7 +306,7 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
                 None => write_json(&mut w, &Reply::Nothing).await?,
             }
         }
-        Request::Watch => {
+        Request::Watch { hands } => {
             let mut rx = rt.subscribe();
             let status = Reply::Status {
                 busy: rt.is_busy(),
@@ -302,13 +319,49 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
             if let (Some(question), Some(id)) = (rt.pending_question(), rt.pending_id()) {
                 write_json(&mut w, &UiEvent::ConfirmRequest { id, question }).await?;
             }
-            loop {
-                match rx.recv().await {
-                    Ok(ev) => write_json(&mut w, &ev).await?, // errors when the client leaves
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => break,
+            // Screen requests share this connection with the event stream.
+            let (rpc_tx, mut rpc_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+            let conn = hands.then(|| rt.shell().attach(rpc_tx));
+            let result: Result<()> = async {
+                let mut buf = String::new();
+                loop {
+                    tokio::select! {
+                        ev = rx.recv() => match ev {
+                            Ok(ev) => write_json(&mut w, &ev).await?, // errors when the client leaves
+                            Err(RecvError::Lagged(_)) => continue,
+                            Err(RecvError::Closed) => break,
+                        },
+                        Some(req) = rpc_rx.recv() => {
+                            w.write_all(format!("{req}\n").as_bytes()).await?;
+                        }
+                        n = reader.read_line(&mut buf) => {
+                            if n? == 0 {
+                                break;
+                            }
+                            if let Ok(msg) = serde_json::from_str::<serde_json::Value>(buf.trim()) {
+                                if msg["cmd"] == "rpc_result" {
+                                    rt.shell().resolve(&msg);
+                                }
+                            }
+                            buf.clear();
+                        }
+                    }
                 }
+                Ok(())
             }
+            .await;
+            if let Some(id) = conn {
+                rt.shell().detach(id);
+            }
+            result?;
+        }
+        Request::Screen { method, params } => {
+            let r = rt.shell().call(&method, params, Duration::from_secs(60)).await;
+            let v = match r {
+                Ok(v) => serde_json::json!({"type": "screen", "result": v}),
+                Err(e) => serde_json::json!({"type": "screen", "error": e}),
+            };
+            write_json(&mut w, &v).await?;
         }
     }
     Ok(())

@@ -6,6 +6,8 @@ import Gio from 'gi://Gio';
 import St from 'gi://St';
 import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
+import Shell from 'gi://Shell';
+import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -113,6 +115,7 @@ class Notch {
         // Position always follows width, so the notch stays centred while it grows or shrinks.
         this.actor.connect('notify::width', () => this._recenter());
         this.actor.hide();
+        this._hands = new Hands();
         this._connect();
     }
 
@@ -131,7 +134,7 @@ class Notch {
                 return;
             }
             this._conn = conn;
-            this._write(conn, {cmd: 'watch'});
+            this._write(conn, {cmd: 'watch', hands: true});
             this._in = new Gio.DataInputStream({base_stream: conn.get_input_stream(), close_base_stream: true});
             this._readLine();
         });
@@ -150,7 +153,11 @@ class Notch {
                 return;
             }
             try {
-                this._onEvent(JSON.parse(line));
+                const msg = JSON.parse(line);
+                if (msg.type === 'rpc')
+                    this._handleRpc(msg);
+                else
+                    this._onEvent(msg);
             } catch (e) {
                 logError(e, 'glide: bad event');
             }
@@ -189,6 +196,24 @@ class Notch {
                 logError(e, 'glide: command failed');
             }
         });
+    }
+
+    // ---- hands: requests from the daemon ------------------------------------
+
+    async _handleRpc({id, method, params}) {
+        let reply;
+        try {
+            reply = {cmd: 'rpc_result', id, result: await this._hands.run(method, params ?? {}, this)};
+        } catch (e) {
+            reply = {cmd: 'rpc_result', id, error: e.message ?? String(e)};
+        }
+        if (this._conn) {
+            try {
+                this._write(this._conn, reply);
+            } catch (e) {
+                logError(e, 'glide: reply failed');
+            }
+        }
     }
 
     // ---- events ------------------------------------------------------------
@@ -457,7 +482,234 @@ class Notch {
             GLib.source_remove(id);
         this._timers.clear();
         Main.layoutManager.disconnect(this._monitorsId);
+        this._hands.destroy();
         this.actor.destroy();
+    }
+}
+
+const sleep = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+    resolve();
+    return GLib.SOURCE_REMOVE;
+}));
+const now = () => GLib.get_monotonic_time();
+
+const KEY_NAMES = {
+    ctrl: 'Control_L', control: 'Control_L', shift: 'Shift_L', alt: 'Alt_L', super: 'Super_L', meta: 'Super_L',
+    win: 'Super_L', enter: 'Return', return: 'Return', esc: 'Escape', escape: 'Escape', tab: 'Tab',
+    backspace: 'BackSpace', delete: 'Delete', del: 'Delete', space: 'space', up: 'Up', down: 'Down', left: 'Left',
+    right: 'Right', home: 'Home', end: 'End', pageup: 'Page_Up', pagedown: 'Page_Down', insert: 'Insert',
+    print: 'Print', menu: 'Menu', plus: 'plus', minus: 'minus',
+};
+
+function keyval(name) {
+    const n = name.trim().toLowerCase();
+    if (KEY_NAMES[n])
+        return Clutter[`KEY_${KEY_NAMES[n]}`];
+    if (/^f([1-9]|1[0-2])$/.test(n))
+        return Clutter[`KEY_F${n.slice(1)}`];
+    if ([...name.trim()].length === 1)
+        return Clutter.unicode_to_keysym(n.codePointAt(0));
+    throw new Error(`unknown key "${name}"`);
+}
+
+function isTerminal(app) {
+    return /terminal|ptyxis|console|konsole|alacritty|kitty|wezterm|xterm|tilix|terminator|foot|ghostty/i.test(app);
+}
+
+// Glide's eyes and hands inside GNOME Shell. Only the Glide daemon (over its private
+// socket) can ask for these.
+class Hands {
+    run(method, p, notch) {
+        switch (method) {
+        case 'screenshot': return this.screenshot(p, notch);
+        case 'click': return this.click(p);
+        case 'move': return this.move(p);
+        case 'type': return this.type(p);
+        case 'keys': return this.keys(p);
+        case 'scroll': return this.scroll(p);
+        case 'list_windows': return this.listWindows();
+        case 'focus_window': return this.focusWindow(p);
+        case 'focused': return this.focused();
+        case 'open_app': return this.openApp(p);
+        default: throw new Error(`unknown method ${method}`);
+        }
+    }
+
+    _pointer() {
+        if (!this._ptr)
+            this._ptr = Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        return this._ptr;
+    }
+
+    _keyboard() {
+        if (!this._kbd)
+            this._kbd = Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        return this._kbd;
+    }
+
+    focused() {
+        const w = global.display.focus_window;
+        if (!w)
+            return {app: '', title: ''};
+        const app = Shell.WindowTracker.get_default().get_window_app(w);
+        return {app: app?.get_name() ?? w.get_wm_class() ?? '', title: w.get_title() ?? '', id: w.get_id()};
+    }
+
+    async screenshot({monitor}, notch) {
+        const lm = Main.layoutManager;
+        const idx = monitor ?? global.display.focus_window?.get_monitor() ?? lm.primaryIndex;
+        const m = lm.monitors[idx];
+        if (!m)
+            throw new Error(`there is no monitor ${idx} (there are ${lm.monitors.length})`);
+        const dir = GLib.getenv('XDG_RUNTIME_DIR') || GLib.get_tmp_dir();
+        const path = GLib.build_filenamev([dir, `glide-shot-${now()}.png`]);
+        const stream = Gio.File.new_for_path(path).replace(null, false, Gio.FileCreateFlags.PRIVATE, null);
+        // Keep the notch out of the picture.
+        const shown = notch.actor.visible;
+        notch.actor.hide();
+        try {
+            await new Shell.Screenshot().screenshot_area(m.x, m.y, m.width, m.height, stream);
+        } finally {
+            stream.close(null);
+            if (shown)
+                notch.actor.show();
+        }
+        const f = this.focused();
+        return {
+            path, x: m.x, y: m.y, width: m.width, height: m.height, monitor: idx,
+            monitors: lm.monitors.length, focused: f.app ? `${f.app} — ${f.title}` : 'none',
+        };
+    }
+
+    async click({x, y, button = 'left', clicks = 1}) {
+        const b = {left: Clutter.BUTTON_PRIMARY, middle: Clutter.BUTTON_MIDDLE, right: Clutter.BUTTON_SECONDARY}[button];
+        if (!b)
+            throw new Error(`unknown button ${button}`);
+        const p = this._pointer();
+        // Arrive like a real pointer (a step short, then on target) and hover a moment,
+        // so widgets see the pointer enter before the press.
+        await this.move({x, y});
+        for (let i = 0; i < Math.min(clicks, 3); i++) {
+            p.notify_button(now(), b, Clutter.ButtonState.PRESSED);
+            await sleep(25);
+            p.notify_button(now(), b, Clutter.ButtonState.RELEASED);
+            await sleep(60);
+        }
+        return {};
+    }
+
+    async move({x, y}) {
+        const p = this._pointer();
+        const [cx, cy] = global.get_pointer();
+        p.notify_absolute_motion(now(), cx + (x - cx) * 0.9, cy + (y - cy) * 0.9);
+        await sleep(30);
+        p.notify_absolute_motion(now(), x, y);
+        await sleep(90);
+        return {};
+    }
+
+    async _tap(kv) {
+        const k = this._keyboard();
+        k.notify_keyval(now(), kv, Clutter.KeyState.PRESSED);
+        await sleep(6);
+        k.notify_keyval(now(), kv, Clutter.KeyState.RELEASED);
+        await sleep(6);
+    }
+
+    async type({text}) {
+        // Plain ASCII is typed key by key; anything else is pasted.
+        if (/^[\x20-\x7e\n\t]*$/.test(text)) {
+            for (const ch of text) {
+                const kv = ch === '\n' ? Clutter.KEY_Return : ch === '\t' ? Clutter.KEY_Tab : Clutter.unicode_to_keysym(ch.codePointAt(0));
+                await this._tap(kv);
+            }
+            return {method: 'keys'};
+        }
+        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+        await sleep(50);
+        await this.keys({keys: isTerminal(this.focused().app) ? 'ctrl+shift+v' : 'ctrl+v'});
+        return {method: 'paste'};
+    }
+
+    async keys({keys}) {
+        const parts = keys.split('+').filter(s => s.length > 0);
+        const kvs = parts.map(keyval);
+        const k = this._keyboard();
+        for (const kv of kvs) {
+            k.notify_keyval(now(), kv, Clutter.KeyState.PRESSED);
+            await sleep(15);
+        }
+        for (const kv of kvs.reverse()) {
+            k.notify_keyval(now(), kv, Clutter.KeyState.RELEASED);
+            await sleep(15);
+        }
+        return {};
+    }
+
+    async scroll({x, y, direction = 'down', amount = 5}) {
+        const dir = {up: Clutter.ScrollDirection.UP, down: Clutter.ScrollDirection.DOWN,
+            left: Clutter.ScrollDirection.LEFT, right: Clutter.ScrollDirection.RIGHT}[direction];
+        if (dir === undefined)
+            throw new Error(`unknown direction ${direction}`);
+        const p = this._pointer();
+        p.notify_absolute_motion(now(), x, y);
+        await sleep(30);
+        for (let i = 0; i < Math.min(amount, 30); i++) {
+            p.notify_discrete_scroll(now(), dir, Clutter.ScrollSource.WHEEL);
+            await sleep(20);
+        }
+        return {};
+    }
+
+    listWindows() {
+        const tracker = Shell.WindowTracker.get_default();
+        return global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).map(w => ({
+            id: w.get_id(),
+            app: tracker.get_window_app(w)?.get_name() ?? w.get_wm_class() ?? '',
+            title: w.get_title() ?? '',
+            focused: w.has_focus(),
+            minimized: w.minimized,
+            monitor: w.get_monitor(),
+        }));
+    }
+
+    focusWindow({id}) {
+        const w = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).find(x => x.get_id() === id);
+        if (!w)
+            throw new Error(`no window with id ${id}`);
+        Main.activateWindow(w);
+        return {title: w.get_title() ?? ''};
+    }
+
+    openApp({name}) {
+        const q = name.trim().toLowerCase();
+        const sys = Shell.AppSystem.get_default();
+        const infos = sys.get_installed().filter(i => i.should_show());
+        const score = i => {
+            const n = (i.get_name() ?? '').toLowerCase();
+            const id = (i.get_id() ?? '').toLowerCase().replace(/\.desktop$/, '');
+            if (n === q || id === q)
+                return 4;
+            if (n.startsWith(q) || id.split(/[._-]/).includes(q))
+                return 3;
+            if (n.includes(q) || id.includes(q))
+                return 2;
+            const kw = (i.get_keywords?.() ?? []).map(k => k.toLowerCase());
+            return kw.includes(q) ? 1 : 0;
+        };
+        const best = infos.map(i => [score(i), i]).filter(([sc]) => sc > 0).sort((a, b) => b[0] - a[0])[0];
+        if (!best)
+            throw new Error(`no installed app matches "${name}"`);
+        const app = sys.lookup_app(best[1].get_id());
+        if (!app)
+            throw new Error(`could not open ${best[1].get_name()}`);
+        app.activate();
+        return {name: app.get_name()};
+    }
+
+    destroy() {
+        this._ptr = null;
+        this._kbd = null;
     }
 }
 

@@ -16,3 +16,5 @@ rmcp = { version = "3.16", features = ["server", "macros", "transport-streamable
 axum = "0.8"
 schemars = "1"
 shlex = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+base64 = "0.22"

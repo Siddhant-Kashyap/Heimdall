@@ -169,6 +169,12 @@ impl glide_mcp::Host for RuntimeHost {
         }
     }
 
+    async fn screen(&self, method: &str, params: Value) -> Result<Value, String> {
+        let Some(rt) = self.rt() else { return Err("Glide is shutting down".into()) };
+        let timeout = std::time::Duration::from_secs(if method == "type" { 60 } else { 10 });
+        rt.shell().call(method, params, timeout).await
+    }
+
     fn log_action(&self, mut entry: Value) {
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

@@ -63,6 +63,7 @@ struct Job {
 }
 
 pub struct Runtime {
+    shell: Arc<crate::shell::ShellBridge>,
     queue: mpsc::UnboundedSender<Job>,
     events: broadcast::Sender<UiEvent>,
     /// Turns that are queued or running, with their cancel tokens.
@@ -99,6 +100,7 @@ impl Runtime {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let active = Arc::new(Mutex::new(Vec::new()));
         let rt = Arc::new(Runtime {
+            shell: Arc::new(crate::shell::ShellBridge::default()),
             queue,
             events: events.clone(),
             active: active.clone(),
@@ -130,6 +132,11 @@ impl Runtime {
 
     pub fn voice_name(&self) -> String {
         self.tts.voice().map(|v| glide_voice::voice_label(&v)).unwrap_or_else(|| "off".into())
+    }
+
+    /// Glide's eyes and hands (the GNOME Shell extension).
+    pub fn shell(&self) -> &Arc<crate::shell::ShellBridge> {
+        &self.shell
     }
 
     pub fn backend_name(&self) -> &'static str {

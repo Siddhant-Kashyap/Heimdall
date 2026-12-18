@@ -1,6 +1,7 @@
 //! Glide's MCP server: tools every backend can call (approval, confirm, say).
 //! Served over Streamable HTTP on 127.0.0.1 with a random bearer token.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -19,7 +20,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
+use rmcp::model::{CallToolResult, ContentBlock};
+
 use crate::rules::{Decision, Rules};
+use crate::screen::*;
 
 /// What the MCP tools need from the app.
 #[async_trait]
@@ -30,12 +34,17 @@ pub trait Host: Send + Sync + 'static {
     fn say(&self, text: String);
     /// Record an action in the audit log.
     fn log_action(&self, entry: Value);
+    /// Ask the desktop shell to do something (screenshot, click, type, …).
+    async fn screen(&self, _method: &str, _params: Value) -> Result<Value, String> {
+        Err("Screen control is not available.".into())
+    }
 }
 
 #[derive(Clone)]
 pub struct GlideTools {
     host: Arc<dyn Host>,
     rules: Arc<Rules>,
+    last_shot: Arc<std::sync::Mutex<Option<ShotMap>>>,
     tool_router: ToolRouter<GlideTools>,
 }
 
@@ -87,7 +96,7 @@ pub async fn decide(rules: &Rules, host: &dyn Host, tool: &str, input: &Value) -
 #[tool_router(router = tool_router)]
 impl GlideTools {
     pub fn new(host: Arc<dyn Host>, rules: Arc<Rules>) -> Self {
-        Self { host, rules, tool_router: Self::tool_router() }
+        Self { host, rules, last_shot: Default::default(), tool_router: Self::tool_router() }
     }
 
     /// Decides one permission request. Returns the Claude Code permission-prompt JSON.
@@ -129,6 +138,154 @@ impl GlideTools {
         self.host.say(a.text);
         "ok".to_string()
     }
+
+    #[tool(
+        name = "screenshot",
+        description = "See the screen. Returns an image of one monitor; use its pixel coordinates for click and scroll. Take a fresh one after acting to check the result."
+    )]
+    async fn screenshot(&self, Parameters(a): Parameters<ScreenshotArgs>) -> CallToolResult {
+        let r = match self.shell("screenshot", json!({"monitor": a.monitor})).await {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let Some(path) = r["path"].as_str() else { return fail("the shell returned no image") };
+        let enc = encode_for_model(Path::new(path));
+        let _ = std::fs::remove_file(path);
+        let (b64, w, h, scale) = match enc {
+            Ok(v) => v,
+            Err(e) => return fail(e),
+        };
+        // Scale against the monitor's logical size, so HiDPI screens map correctly.
+        let scale = r["width"].as_f64().map(|lw| lw / w as f64).unwrap_or(scale);
+        *self.last_shot.lock().unwrap() =
+            Some(ShotMap { x: r["x"].as_i64().unwrap_or(0), y: r["y"].as_i64().unwrap_or(0), scale, img_w: w, img_h: h });
+        let monitors = r["monitors"].as_u64().unwrap_or(1);
+        let note = format!(
+            "Monitor {} of {monitors}, image {w}x{h}. Focused window: {}.",
+            r["monitor"].as_u64().unwrap_or(0),
+            r["focused"].as_str().unwrap_or("none")
+        );
+        CallToolResult::success(vec![ContentBlock::image(b64, "image/jpeg"), ContentBlock::text(note)])
+    }
+
+    #[tool(
+        name = "click",
+        description = "Click at a point in the last screenshot. Say what you are clicking in `target`; clicks on things like Send, Delete, Pay or Buy ask the user first."
+    )]
+    async fn click(&self, Parameters(a): Parameters<ClickArgs>) -> CallToolResult {
+        let (x, y) = match self.map(a.x, a.y) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        let (ok, _) = decide(&self.rules, self.host.as_ref(), "click", &json!({"element_name": a.target, "x": x, "y": y})).await;
+        if !ok {
+            return fail("The user declined this click. Do not retry it.");
+        }
+        let button = a.button.as_deref().unwrap_or("left");
+        match self.shell("click", json!({"x": x, "y": y, "button": button, "clicks": a.clicks.unwrap_or(1)})).await {
+            Ok(_) => done(format!("Clicked {}.", a.target)),
+            Err(e) => e,
+        }
+    }
+
+    #[tool(
+        name = "type_text",
+        description = "Type text into the focused field, like a keyboard. To press Enter afterwards, end the text with a newline or call press_keys with \"enter\"."
+    )]
+    async fn type_text(&self, Parameters(mut a): Parameters<TypeArgs>) -> CallToolResult {
+        a.text = normalize_typed(&a.text);
+        if let Err(e) = self.guard_typing(&a.text).await {
+            return e;
+        }
+        self.host.log_action(json!({"tool": "type_text", "input": {"chars": a.text.chars().count()}, "allowed": true}));
+        match self.shell("type", json!({"text": a.text})).await {
+            Ok(_) => done("Typed."),
+            Err(e) => e,
+        }
+    }
+
+    #[tool(name = "press_keys", description = "Press a key or shortcut, e.g. \"enter\", \"ctrl+l\", \"ctrl+shift+t\", \"alt+f4\", \"super\".")]
+    async fn press_keys(&self, Parameters(a): Parameters<KeysArgs>) -> CallToolResult {
+        match self.shell("keys", json!({"keys": a.keys})).await {
+            Ok(_) => done(format!("Pressed {}.", a.keys)),
+            Err(e) => e,
+        }
+    }
+
+    #[tool(name = "scroll", description = "Scroll at a point in the last screenshot.")]
+    async fn scroll(&self, Parameters(a): Parameters<ScrollArgs>) -> CallToolResult {
+        let (x, y) = match self.map(a.x, a.y) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        let args = json!({"x": x, "y": y, "direction": a.direction, "amount": a.amount.unwrap_or(5)});
+        match self.shell("scroll", args).await {
+            Ok(_) => done("Scrolled."),
+            Err(e) => e,
+        }
+    }
+
+    #[tool(name = "list_windows", description = "List open windows (id, app, title, which is focused).")]
+    async fn list_windows(&self) -> CallToolResult {
+        match self.shell("list_windows", json!({})).await {
+            Ok(v) => done(serde_json::to_string_pretty(&v).unwrap_or_default()),
+            Err(e) => e,
+        }
+    }
+
+    #[tool(name = "focus_window", description = "Bring a window to the front (id from list_windows).")]
+    async fn focus_window(&self, Parameters(a): Parameters<WindowArgs>) -> CallToolResult {
+        match self.shell("focus_window", json!({"id": a.id})).await {
+            Ok(v) => done(format!("Focused {}.", v["title"].as_str().unwrap_or("the window"))),
+            Err(e) => e,
+        }
+    }
+
+    #[tool(
+        name = "open_app",
+        description = "Open an installed app by name (or bring it to the front if already open). Prefer this over launching apps from the shell."
+    )]
+    async fn open_app(&self, Parameters(a): Parameters<OpenAppArgs>) -> CallToolResult {
+        match self.shell("open_app", json!({"name": a.name})).await {
+            Ok(v) => {
+                self.host.log_action(json!({"tool": "open_app", "input": {"name": a.name}, "allowed": true}));
+                done(format!("Opened {}.", v["name"].as_str().unwrap_or(&a.name)))
+            }
+            Err(e) => e,
+        }
+    }
+}
+
+fn fail(msg: impl Into<String>) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(msg.into())])
+}
+
+fn done(msg: impl Into<String>) -> CallToolResult {
+    CallToolResult::success(vec![ContentBlock::text(msg.into())])
+}
+
+impl GlideTools {
+    async fn shell(&self, method: &str, params: Value) -> Result<Value, CallToolResult> {
+        self.host.screen(method, params).await.map_err(fail)
+    }
+
+    fn map(&self, x: f64, y: f64) -> Result<(i64, i64), CallToolResult> {
+        let m = (*self.last_shot.lock().unwrap()).ok_or_else(|| fail("Take a screenshot first, then use its coordinates."))?;
+        m.to_screen(x, y).map_err(fail)
+    }
+
+    /// Typing into a terminal is running a command: check it like one.
+    async fn guard_typing(&self, text: &str) -> Result<(), CallToolResult> {
+        let focused = self.shell("focused", json!({})).await.unwrap_or(Value::Null);
+        let app = focused["app"].as_str().unwrap_or("");
+        if is_terminal(app) {
+            let (ok, _) = decide(&self.rules, self.host.as_ref(), "Bash", &json!({"command": text.trim()})).await;
+            if !ok {
+                return Err(fail("The user declined this. Do not retry it."));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -162,8 +319,15 @@ pub async fn start(host: Arc<dyn Host>, rules: Rules) -> Result<McpServer> {
     let token = random_token()?;
     let cancel = CancellationToken::new();
     let rules = Arc::new(rules);
+    // One screen state for every session: a click must map through the last screenshot
+    // even if the agent's client opened a new session in between.
+    let last_shot: Arc<std::sync::Mutex<Option<ShotMap>>> = Default::default();
     let service = StreamableHttpService::new(
-        move || Ok(GlideTools::new(host.clone(), rules.clone())),
+        move || {
+            let mut t = GlideTools::new(host.clone(), rules.clone());
+            t.last_shot = last_shot.clone();
+            Ok(t)
+        },
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default().with_cancellation_token(cancel.child_token()),
     );

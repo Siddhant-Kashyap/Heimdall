@@ -7,6 +7,7 @@ Glide is a fast, open-source voice layer written in Rust. It ships no model of i
 - **Voice in:** Parakeet TDT 0.6B speech-to-text runs on your machine (~0.2 s to understand a sentence). Use a hotkey (Super+G) or your own wake word ("hey glide"), which is off by default.
 - **Voice out:** Edge TTS, spoken sentence by sentence as the reply streams. Voices: Andrew, Ava, Neerja, Prabhat.
 - **Safe autonomy:** safe actions just run. Risky ones (delete, overwrite, sudo, installs, …) ask "Should I …?" first; answer by voice, by click or with `glide confirm`. Every action is logged.
+- **Screen control:** the agent can see the screen and click, type, scroll, use shortcuts, switch windows and open apps. It works through Glide's GNOME Shell extension, so there are no portal permission prompts. Clicks on things like Send, Delete or Pay, and anything typed into a terminal, go through the same safety check.
 - **The notch:** a small island under the GNOME top bar that shows Glide listening (live waveform), thinking, speaking or asking.
 
 ## Quick start
@@ -28,7 +29,7 @@ glide wake "hey glide"                         # optional wake word
 
 ## Status
 
-Linux (GNOME, Wayland) works today. Planned next: screen control, a desktop app, immersive hand-gesture mode, then macOS and Android. The design is in `docs/superpowers/specs/`.
+Linux (GNOME, Wayland) works today. Planned next: reading screen text through accessibility (AT-SPI), a desktop app, immersive hand-gesture mode, then macOS and Android. The design is in `docs/superpowers/specs/`.
 
 ## License
 
