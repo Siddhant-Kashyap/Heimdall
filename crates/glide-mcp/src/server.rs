@@ -62,6 +62,28 @@ pub struct SayArgs {
     pub text: String,
 }
 
+/// The one approval path for every backend: rules first, then ask the user when needed.
+/// Logs the outcome. Returns (allowed, why).
+pub async fn decide(rules: &Rules, host: &dyn Host, tool: &str, input: &Value) -> (bool, String) {
+    let decision = rules.classify(tool, input);
+    let (allowed, why) = match &decision {
+        Decision::Allow => (true, "rule".to_string()),
+        Decision::Ask(reason) => {
+            let yes = host.confirm(format!("Should I {reason}?")).await;
+            (yes, if yes { "user said yes".into() } else { "user said no".into() })
+        }
+        Decision::Deny(reason) => (false, reason.clone()),
+    };
+    host.log_action(json!({
+        "tool": tool,
+        "input": input,
+        "decision": format!("{decision:?}"),
+        "allowed": allowed,
+        "why": why,
+    }));
+    (allowed, why)
+}
+
 #[tool_router(router = tool_router)]
 impl GlideTools {
     pub fn new(host: Arc<dyn Host>, rules: Arc<Rules>) -> Self {
@@ -70,22 +92,7 @@ impl GlideTools {
 
     /// Decides one permission request. Returns the Claude Code permission-prompt JSON.
     pub async fn decide(&self, a: &ApproveArgs) -> Value {
-        let decision = self.rules.classify(&a.tool_name, &a.input);
-        let (allowed, why) = match &decision {
-            Decision::Allow => (true, "rule".to_string()),
-            Decision::Ask(reason) => {
-                let yes = self.host.confirm(format!("Should I {reason}?")).await;
-                (yes, if yes { "user said yes".into() } else { "user said no".into() })
-            }
-            Decision::Deny(reason) => (false, reason.clone()),
-        };
-        self.host.log_action(json!({
-            "tool": a.tool_name,
-            "input": a.input,
-            "decision": format!("{decision:?}"),
-            "allowed": allowed,
-            "why": why,
-        }));
+        let (allowed, why) = decide(&self.rules, self.host.as_ref(), &a.tool_name, &a.input).await;
         if allowed {
             json!({"behavior": "allow", "updatedInput": a.input})
         } else {

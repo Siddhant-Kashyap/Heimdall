@@ -19,11 +19,28 @@ pub struct BackendConfig {
     /// claude | codex | gemini | api
     pub active: String,
     pub claude: ClaudeSection,
+    pub codex: CodexSection,
 }
 
 impl Default for BackendConfig {
     fn default() -> Self {
-        Self { active: "claude".into(), claude: ClaudeSection::default() }
+        Self { active: "claude".into(), claude: ClaudeSection::default(), codex: CodexSection::default() }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CodexSection {
+    pub bin: String,
+    /// Empty = Codex's default model.
+    pub model: String,
+    /// low | medium | high. Low keeps voice replies fast.
+    pub effort: String,
+}
+
+impl Default for CodexSection {
+    fn default() -> Self {
+        Self { bin: "codex".into(), model: String::new(), effort: "low".into() }
     }
 }
 
@@ -92,13 +109,27 @@ impl Default for SessionConfig {
 
 impl Config {
     /// Loads the user's config, or defaults when there is no file.
+    /// `GLIDE_BACKEND` overrides `backend.active` (handy for trying another agent).
     pub fn load() -> Result<Config> {
         let path = crate::paths::config_file();
-        match std::fs::read_to_string(&path) {
-            Ok(s) => toml::from_str(&s).with_context(|| format!("invalid config in {}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
-            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        let mut cfg: Config = match std::fs::read_to_string(&path) {
+            Ok(s) => toml::from_str(&s).with_context(|| format!("invalid config in {}", path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
+            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+        };
+        if let Ok(b) = std::env::var("GLIDE_BACKEND") {
+            if !b.is_empty() {
+                cfg.backend.active = b;
+            }
         }
+        Ok(cfg)
+    }
+
+    /// Saves to the user's config file.
+    pub fn save(&self) -> Result<()> {
+        std::fs::create_dir_all(crate::paths::config_dir())?;
+        std::fs::write(crate::paths::config_file(), toml::to_string_pretty(self)?)?;
+        Ok(())
     }
 
     pub fn default_toml() -> String {

@@ -4,4 +4,4 @@ pub mod rules;
 pub mod server;
 
 pub use rules::{Decision, Rules};
-pub use server::{start, GlideTools, Host, McpServer};
+pub use server::{decide, start, GlideTools, Host, McpServer};

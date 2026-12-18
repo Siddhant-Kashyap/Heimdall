@@ -202,3 +202,16 @@ mod tests {
         assert_eq!(parse_answer("Nothing"), Answer::Unclear);
     }
 }
+
+/// Approves native backend tool calls (Codex, Gemini, API loop) through the same rules.
+pub struct RuleApprover {
+    pub rules: glide_mcp::Rules,
+    pub host: Arc<RuntimeHost>,
+}
+
+#[async_trait]
+impl glide_backends::Approver for RuleApprover {
+    async fn approve(&self, tool: &str, input: &Value) -> bool {
+        glide_mcp::decide(&self.rules, self.host.as_ref(), tool, input).await.0
+    }
+}

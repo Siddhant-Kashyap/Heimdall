@@ -9,7 +9,7 @@ pub mod voice_in;
 
 use std::sync::Arc;
 
-use glide_backends::{ClaudeCode, ClaudeConfig};
+use glide_backends::{ClaudeCode, ClaudeConfig, Codex, CodexConfig};
 use glide_voice::{ListenConfig, Tts, TtsConfig};
 
 pub use config::Config;
@@ -25,6 +25,8 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
         &paths::runtime_dir().join(format!("glide-mcp-{}.json", std::process::id())),
         &mcp.claude_config().to_string(),
     )?;
+    let approver: Arc<dyn glide_backends::Approver> =
+        Arc::new(confirm::RuleApprover { rules: glide_mcp::Rules::new(paths::home()), host: host.clone() });
     let backend: Box<dyn glide_backends::Backend> = match cfg.backend.active.as_str() {
         "claude" => Box::new(ClaudeCode::new(ClaudeConfig {
             bin: cfg.backend.claude.bin.clone(),
@@ -37,7 +39,18 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
             mcp_config: Some(mcp_config),
             permission_tool: Some(prompt::PERMISSION_TOOL.to_string()),
         })),
-        other => anyhow::bail!("backend `{other}` is not available yet (supported: claude)"),
+        "codex" => Box::new(Codex::new(
+            CodexConfig {
+                bin: cfg.backend.codex.bin.clone(),
+                model: cfg.backend.codex.model.clone(),
+                effort: cfg.backend.codex.effort.clone(),
+                developer_instructions: prompt::VOICE_PROMPT.to_string(),
+                cwd: paths::home(),
+                mcp: Some((mcp.url.clone(), mcp.token.clone())),
+            },
+            approver.clone(),
+        )),
+        other => anyhow::bail!("unknown backend `{other}` (choose: claude, codex, api)"),
     };
     let tts = Tts::start(TtsConfig {
         python: cfg.tts_python(),

@@ -33,6 +33,9 @@ enum Cmd {
         /// Do not speak the reply (only when running without the daemon).
         #[arg(long)]
         no_voice: bool,
+        /// Run a separate one-off Glide here even if the daemon is running.
+        #[arg(long)]
+        local: bool,
         #[arg(required = true, trailing_var_arg = true)]
         text: Vec<String>,
     },
@@ -76,7 +79,7 @@ async fn main() -> Result<()> {
         .init();
     match cli.cmd {
         Cmd::Daemon => daemon().await,
-        Cmd::Say { no_voice, text } => say(text.join(" "), !no_voice).await,
+        Cmd::Say { no_voice, local, text } => say(text.join(" "), !no_voice, local).await,
         Cmd::Toggle => simple(Request::Toggle).await,
         Cmd::Listen { wav } => listen(wav).await,
         Cmd::Hotkeys { remove } => hotkeys::run(remove).await,
@@ -146,7 +149,7 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
             let turn = rt.submit(text);
             loop {
                 match rx.recv().await {
-                    Ok(ev) if ev.turn() == turn => {
+                    Ok(ev) if ev.turn() == turn || is_prompt(&ev) => {
                         write_json(&mut w, &ev).await?;
                         if matches!(ev, UiEvent::TurnEnded { .. }) {
                             break;
@@ -181,6 +184,11 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
     Ok(())
 }
 
+/// Questions for the user are shown wherever the user is watching.
+fn is_prompt(ev: &UiEvent) -> bool {
+    matches!(ev, UiEvent::ConfirmRequest { .. } | UiEvent::ConfirmResolved { .. })
+}
+
 async fn write_json(w: &mut (impl AsyncWriteExt + Unpin), v: &impl serde::Serialize) -> Result<()> {
     let mut s = serde_json::to_string(v)?;
     s.push('\n');
@@ -199,19 +207,34 @@ async fn connect() -> Option<UnixStream> {
     UnixStream::connect(paths::socket_path()).await.ok()
 }
 
-async fn say(text: String, voice: bool) -> Result<()> {
-    if let Some(stream) = connect().await {
-        return say_via_daemon(stream, text).await;
+async fn say(text: String, voice: bool, local: bool) -> Result<()> {
+    if !local {
+        if let Some(stream) = connect().await {
+            if std::env::var_os("GLIDE_BACKEND").is_some() {
+                eprintln!("note: sending to the running daemon; GLIDE_BACKEND is ignored (use --local)");
+            }
+            return say_via_daemon(stream, text).await;
+        }
     }
     let cfg = Config::load()?;
     let rt = build_runtime(&cfg, voice, false).await?;
     let mut rx = rt.subscribe();
     let turn = rt.submit(text);
     let mut p = Printer::default();
+    let mut stdin = BufReader::new(tokio::io::stdin()).lines();
     loop {
         tokio::select! {
+            line = stdin.next_line() => {
+                if let Ok(Some(l)) = line {
+                    match l.trim().to_lowercase().as_str() {
+                        "y" | "yes" => { rt.answer(true); }
+                        "n" | "no" => { rt.answer(false); }
+                        _ => {}
+                    }
+                }
+            },
             ev = rx.recv() => match ev {
-                Ok(ev) if ev.turn() == turn => {
+                Ok(ev) if ev.turn() == turn || is_prompt(&ev) => {
                     p.print(&ev);
                     if matches!(ev, UiEvent::TurnEnded { .. }) { break; }
                 }
