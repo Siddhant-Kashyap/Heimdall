@@ -303,3 +303,16 @@ This spec covers 7 build steps. Write **one implementation plan per step** (step
 - Gestures (`immersive/gestures.mjs`, unit-tested in Node): pinch with hysteresis (on below 0.30 palm lengths, off above 0.45) grabs the orb under the pinch point. The orb follows the hand and grows as the fingers open, and opens once fully spread for 160 ms. If the hand goes limp for 1.6 s or is lost for 0.7 s, the orb is dropped back. Both open palms held for 1.2 s exit.
 - Opening: apps go through the extension's `open_app` (falling back to `gtk-launch`), sites through `xdg-open`. Then the kiosk window closes.
 - Testing: `?sim` exposes `window.glideSim(hands)` for injecting landmarks. The end-to-end test drives a fake camera over DevTools in a hidden nested GNOME Shell: pinch the Files orb, drag it, spread, and Files opens.
+
+### Hand control on the desktop
+
+- Opening an app from the launcher no longer ends immersive mode. The kiosk window is minimized (desktop mode) and keeps tracking. Frames are read straight from the camera track (`MediaStreamTrackProcessor`), not `requestAnimationFrame`, and Chrome runs with background throttling off, so tracking keeps its full rate while hidden.
+- The page streams hands (cursor, pinch edges, open palm, fingertips; normalized to the screen) over a WebSocket to the daemon. The daemon forwards them to the extension only in desktop mode. In desktop mode the middle of the camera view (x 0.12–0.88, y 0.10–0.80) covers the whole screen, so the edges are reachable.
+- The extension draws a click-through Cairo overlay above everything: fingertips, a pinch ring, a glow on the hovered or held window, and drop zones. It runs the logic in `desk.js` (pure, tested with `node desk.test.mjs`):
+  - pinch a window to move it;
+  - a second hand pinching while holding resizes the window uniformly by the change in hand distance, centred on the hands' midpoint (min 360×240, max the screen);
+  - releasing over Minimize / Close / Maximize does that;
+  - both palms held for 1 s bring the launcher back.
+- Modes: `glide immersive` shows the launcher (starting it if needed). `--toggle` (the hotkey) goes off → launcher, desktop → launcher, launcher → off. `--off` turns it off. Turning off hides the window at once, then sends SIGTERM to Chrome's process group and SIGKILL after 2 s.
+- Without the extension, desktop mode is impossible, so opening an app ends immersive mode with a notice.
+- The agent's `window` tool (close, minimize, maximize, restore, focus, move, resize, by app, title or id) shares the extension's window actions. It handles Mutter 18's argument-less `maximize()`/`unmaximize()` as well as the older flags API.
