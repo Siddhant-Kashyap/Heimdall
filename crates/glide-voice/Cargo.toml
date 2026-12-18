@@ -10,3 +10,5 @@ serde_json.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 rodio.workspace = true
+sherpa-onnx = "2.0.4"
+cpal = "0.15"
