@@ -118,7 +118,11 @@ impl ClaudeCode {
         Ok(())
     }
 
+    /// Stop the process, remembering the session so the next spawn resumes it.
     fn kill(&mut self) {
+        if let Some(id) = self.parser.session_id() {
+            self.session_id = Some(id.to_string());
+        }
         if let Some(mut p) = self.proc.take() {
             let _ = p.child.start_kill();
         }
@@ -221,9 +225,6 @@ impl Backend for ClaudeCode {
                         }
                     }
                     Ok(None) | Err(_) => {
-                        if let Some(id) = self.parser.session_id() {
-                            self.session_id = Some(id.to_string());
-                        }
                         self.kill();
                         let message = "Claude Code exited unexpectedly".to_string();
                         let _ = tx.send(BackendEvent::Error { message: message.clone() });
@@ -237,6 +238,7 @@ impl Backend for ClaudeCode {
     async fn reset(&mut self) -> Result<()> {
         self.kill();
         self.session_id = None;
+        self.parser = ClaudeParser::default();
         Ok(())
     }
 }
