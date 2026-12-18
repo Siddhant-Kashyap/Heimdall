@@ -1,4 +1,5 @@
 mod hotkeys;
+mod install;
 mod ipc;
 mod print;
 mod setup;
@@ -63,6 +64,10 @@ enum Cmd {
     Status,
     /// Install the speech engine and write a default config.
     Setup,
+    /// Install for everyday use: ~/.local/bin, background daemon at login, shortcuts.
+    Install,
+    /// Undo `glide install` (keeps config and models).
+    Uninstall,
     /// Set wake phrases (e.g. `glide wake "hey glide"`), or `glide wake --off`.
     Wake {
         phrases: Vec<String>,
@@ -110,6 +115,8 @@ async fn main() -> Result<()> {
         Cmd::Stop => simple(Request::Stop).await,
         Cmd::Status => simple(Request::Status).await,
         Cmd::Setup => setup::run().await,
+        Cmd::Install => install::install().await,
+        Cmd::Uninstall => install::uninstall().await,
         Cmd::Wake { phrases, off } => {
             let mut cfg = Config::load()?;
             if off {

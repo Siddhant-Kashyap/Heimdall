@@ -8,9 +8,13 @@ const KEY: &str = "custom-keybindings";
 const BASE: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings";
 
 pub async fn run(remove: bool) -> Result<()> {
-    let cfg = Config::load()?;
     let exe = std::env::current_exe().context("locating the glide binary")?;
-    let exe = exe.display().to_string();
+    install(remove, &exe.display().to_string()).await
+}
+
+/// Points the shortcuts at `exe` (or removes them).
+pub async fn install(remove: bool, exe: &str) -> Result<()> {
+    let cfg = Config::load()?;
     let entries = [
         ("glide-toggle", "Glide: talk", format!("{exe} toggle"), cfg.voice.hotkey.clone()),
         ("glide-stop", "Glide: stop", format!("{exe} stop"), cfg.voice.stop_hotkey.clone()),

@@ -853,6 +853,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "dirs",
  "glide-backends",
  "glide-core",
  "glide-voice",
