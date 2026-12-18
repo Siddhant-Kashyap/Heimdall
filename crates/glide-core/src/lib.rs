@@ -75,6 +75,7 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
                     system_prompt: prompt::VOICE_PROMPT.to_string(),
                     home: paths::home(),
                     max_steps: a.max_steps,
+                    mcp: Some((mcp.url.clone(), mcp.token.clone())),
                 },
                 approver.clone(),
             ))

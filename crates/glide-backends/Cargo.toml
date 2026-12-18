@@ -17,3 +17,5 @@ futures-util = "0.3"
 
 [dev-dependencies]
 axum = "0.8"
+glide-mcp.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }

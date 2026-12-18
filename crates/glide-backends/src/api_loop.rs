@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
+use crate::mcp_client::{McpClient, McpTool, Part};
 use crate::{api_tools, summarize_tool, Approver, Backend, BackendEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,13 +30,20 @@ pub struct ApiConfig {
     pub system_prompt: String,
     pub home: PathBuf,
     pub max_steps: usize,
+    /// Glide's MCP server (url, bearer token): screen control, confirm, say.
+    pub mcp: Option<(String, String)>,
 }
+
+/// One tool result: (call id, text, is_error, images as (base64, mime)).
+type ToolOut = (String, String, bool, Vec<(String, String)>);
 
 pub struct ApiLoop {
     cfg: ApiConfig,
     approver: Arc<dyn Approver>,
     http: reqwest::Client,
     history: Vec<Value>,
+    mcp: Option<McpClient>,
+    mcp_tools: Vec<McpTool>,
 }
 
 /// One model reply: text plus tool calls (id, name, args).
@@ -47,11 +55,40 @@ struct Reply {
 
 impl ApiLoop {
     pub fn new(cfg: ApiConfig, approver: Arc<dyn Approver>) -> Self {
-        Self { cfg, approver, http: reqwest::Client::new(), history: Vec::new() }
+        Self { cfg, approver, http: reqwest::Client::new(), history: Vec::new(), mcp: None, mcp_tools: Vec::new() }
+    }
+
+    /// Connects to Glide's MCP server once (if configured). Failure just means fewer tools.
+    async fn ensure_mcp(&mut self) {
+        if self.mcp.is_some() {
+            return;
+        }
+        let Some((url, token)) = self.cfg.mcp.clone() else { return };
+        match McpClient::connect(&url, &token).await {
+            Ok(mut c) => match c.list_tools().await {
+                Ok(tools) => {
+                    // `approve` is Claude Code's permission hook, not a tool for the model.
+                    self.mcp_tools = tools.into_iter().filter(|t| t.name != "approve").collect();
+                    self.mcp = Some(c);
+                }
+                Err(e) => tracing::warn!("glide tools unavailable: {e:#}"),
+            },
+            Err(e) => tracing::warn!("glide tools unavailable: {e:#}"),
+        }
+    }
+
+    /// All tools as (name, description, JSON schema).
+    fn all_tools(&self) -> Vec<(String, String, Value)> {
+        let mut v: Vec<(String, String, Value)> = api_tools::specs()
+            .into_iter()
+            .map(|t| (t.name.to_string(), t.description.to_string(), t.parameters))
+            .collect();
+        v.extend(self.mcp_tools.iter().map(|t| (t.name.clone(), t.description.clone(), t.schema.clone())));
+        v
     }
 
     fn request_body(&self) -> Value {
-        let specs = api_tools::specs();
+        let specs = self.all_tools();
         match self.cfg.kind {
             ApiKind::OpenAi => {
                 let mut messages = vec![json!({"role": "system", "content": self.cfg.system_prompt})];
@@ -60,8 +97,8 @@ impl ApiLoop {
                     "model": self.cfg.model,
                     "stream": true,
                     "messages": messages,
-                    "tools": specs.iter().map(|t| json!({"type": "function", "function": {
-                        "name": t.name, "description": t.description, "parameters": t.parameters}})).collect::<Vec<_>>(),
+                    "tools": specs.iter().map(|(name, description, parameters)| json!({"type": "function", "function": {
+                        "name": name, "description": description, "parameters": parameters}})).collect::<Vec<_>>(),
                 })
             }
             ApiKind::Anthropic => json!({
@@ -70,8 +107,8 @@ impl ApiLoop {
                 "stream": true,
                 "system": self.cfg.system_prompt,
                 "messages": self.history,
-                "tools": specs.iter().map(|t| json!({
-                    "name": t.name, "description": t.description, "input_schema": t.parameters})).collect::<Vec<_>>(),
+                "tools": specs.iter().map(|(name, description, parameters)| json!({
+                    "name": name, "description": description, "input_schema": parameters})).collect::<Vec<_>>(),
             }),
         }
     }
@@ -142,24 +179,98 @@ impl ApiLoop {
         }
     }
 
-    fn push_results(&mut self, results: Vec<(String, String, bool)>) {
+    /// Replaces images in earlier messages with a note, so only the newest screenshot costs tokens.
+    fn prune_images(&mut self) {
+        fn walk(v: &mut Value) {
+            match v {
+                Value::Array(items) => {
+                    for it in items.iter_mut() {
+                        let is_img = matches!(it["type"].as_str(), Some("image") | Some("image_url"));
+                        if is_img {
+                            *it = json!({"type": "text", "text": "[earlier screenshot removed]"});
+                        } else {
+                            walk(it);
+                        }
+                    }
+                }
+                Value::Object(o) => o.values_mut().for_each(walk),
+                _ => {}
+            }
+        }
+        for m in self.history.iter_mut() {
+            walk(m);
+        }
+    }
+
+    fn push_results(&mut self, results: Vec<ToolOut>) {
+        if results.iter().any(|r| !r.3.is_empty()) {
+            self.prune_images();
+        }
         match self.cfg.kind {
             ApiKind::OpenAi => {
-                for (id, out, _) in results {
+                // Chat Completions can't put images in tool messages: attach them as a user message.
+                let mut images = vec![];
+                for (id, out, _, imgs) in results {
                     self.history.push(json!({"role": "tool", "tool_call_id": id, "content": out}));
+                    images.extend(imgs);
+                }
+                if !images.is_empty() {
+                    let mut content = vec![json!({"type": "text", "text": "Screenshot from the tool above:"})];
+                    for (data, mime) in images {
+                        content.push(json!({"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{data}")}}));
+                    }
+                    self.history.push(json!({"role": "user", "content": content}));
                 }
             }
             ApiKind::Anthropic => {
                 let content: Vec<Value> = results
                     .into_iter()
-                    .map(|(id, out, err)| json!({"type": "tool_result", "tool_use_id": id, "content": out, "is_error": err}))
+                    .map(|(id, out, err, imgs)| {
+                        let mut c = vec![json!({"type": "text", "text": out})];
+                        for (data, mime) in imgs {
+                            c.push(json!({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}));
+                        }
+                        json!({"type": "tool_result", "tool_use_id": id, "content": c, "is_error": err})
+                    })
                     .collect();
                 self.history.push(json!({"role": "user", "content": content}));
             }
         }
     }
 
+    async fn run_tool(&mut self, name: &str, args: &Value, tx: &UnboundedSender<BackendEvent>) -> (String, bool, Vec<(String, String)>) {
+        if api_tools::specs().iter().any(|t| t.name == name) {
+            let rule_name = if name == "run_shell" { "Bash" } else { name };
+            let field = if name == "run_shell" { json!({"command": args["command"]}) } else { json!({"file_path": args["path"]}) };
+            let _ = tx.send(BackendEvent::ToolUse { name: rule_name.to_string(), summary: summarize_tool(rule_name, &field) });
+            let (out, err) = api_tools::run(name, args, self.approver.as_ref(), &self.cfg.home).await;
+            return (out, err, vec![]);
+        }
+        let full = format!("mcp__glide__{name}");
+        let _ = tx.send(BackendEvent::ToolUse { name: full.clone(), summary: summarize_tool(&full, args) });
+        let Some(mcp) = self.mcp.as_mut() else { return (format!("unknown tool {name}"), true, vec![]) };
+        match mcp.call(name, args).await {
+            Ok((parts, err)) => {
+                let mut text = vec![];
+                let mut imgs = vec![];
+                for p in parts {
+                    match p {
+                        Part::Text(t) => text.push(t),
+                        Part::Image { data, mime } => imgs.push((data, mime)),
+                    }
+                }
+                (text.join("\n"), err, imgs)
+            }
+            Err(e) => {
+                // The server may have restarted: reconnect next time.
+                self.mcp = None;
+                (format!("tool failed: {e:#}"), true, vec![])
+            }
+        }
+    }
+
     async fn run_turn(&mut self, tx: &UnboundedSender<BackendEvent>) -> Result<()> {
+        self.ensure_mcp().await;
         for _ in 0..self.cfg.max_steps {
             let reply = self.complete(tx).await?;
             self.push_assistant(&reply);
@@ -168,12 +279,9 @@ impl ApiLoop {
             }
             let mut results = vec![];
             for (id, name, args) in &reply.calls {
-                let rule_name = if name == "run_shell" { "Bash" } else { name.as_str() };
-                let field = if name == "run_shell" { json!({"command": args["command"]}) } else { json!({"file_path": args["path"]}) };
-                let _ = tx.send(BackendEvent::ToolUse { name: rule_name.to_string(), summary: summarize_tool(rule_name, &field) });
-                let (out, err) = api_tools::run(name, args, self.approver.as_ref(), &self.cfg.home).await;
+                let (out, err, imgs) = self.run_tool(name, args, tx).await;
                 let _ = tx.send(BackendEvent::ToolResult { is_error: err });
-                results.push((id.clone(), out, err));
+                results.push((id.clone(), out, err, imgs));
             }
             self.push_results(results);
         }
@@ -358,6 +466,7 @@ mod tests {
                 system_prompt: "sys".into(),
                 home: std::env::temp_dir(),
                 max_steps: 5,
+                mcp: None,
             },
             Arc::new(Yes),
         );
@@ -427,7 +536,7 @@ mod tests {
         tokio::spawn(async move { axum::serve(lst, app).await.unwrap() });
         let mut l = ApiLoop::new(
             ApiConfig { kind: ApiKind::OpenAi, base_url: format!("http://{addr}/v1"), model: "m".into(), api_key: None,
-                system_prompt: "s".into(), home: std::env::temp_dir(), max_steps: 3 },
+                system_prompt: "s".into(), home: std::env::temp_dir(), max_steps: 3, mcp: None },
             Arc::new(Yes),
         );
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -436,4 +545,63 @@ mod tests {
         assert!(matches!(&ev, BackendEvent::Error { message } if message.contains("401")), "{ev:?}");
         assert_eq!(l.history.len(), 0);
     }
+
+    /// A desktop that only takes screenshots (a black 800x600 image).
+    struct FakeDesktop;
+    #[async_trait]
+    impl glide_mcp::Host for FakeDesktop {
+        async fn confirm(&self, _: String) -> bool {
+            true
+        }
+        fn say(&self, _: String) {}
+        fn log_action(&self, _: Value) {}
+        async fn screen(&self, method: &str, _: Value) -> Result<Value, String> {
+            assert_eq!(method, "screenshot");
+            let path = std::env::temp_dir().join(format!("glide-fake-shot-{}.png", std::process::id()));
+            image::RgbImage::new(800, 600).save(&path).unwrap();
+            Ok(json!({"path": path, "x": 0, "y": 0, "width": 800, "height": 600, "monitor": 0, "monitors": 1, "focused": "Calculator"}))
+        }
+    }
+
+    #[tokio::test]
+    async fn openai_model_sees_screenshot_through_glide_tools() {
+        let server = glide_mcp::start(Arc::new(FakeDesktop), glide_mcp::Rules::new("/home/u")).await.unwrap();
+        let first = sse(&[json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "s1", "function": {"name": "screenshot", "arguments": "{}"}}]}}]})]);
+        let second = sse(&[json!({"choices": [{"delta": {"content": "The calculator is open."}}]})]);
+        let (base, seen) = mock("/v1/chat/completions", vec![first, second]).await;
+        let mut l = ApiLoop::new(
+            ApiConfig {
+                kind: ApiKind::OpenAi,
+                base_url: format!("{base}/v1"),
+                model: "m".into(),
+                api_key: None,
+                system_prompt: "sys".into(),
+                home: std::env::temp_dir(),
+                max_steps: 5,
+                mcp: Some((server.url.clone(), server.token.clone())),
+            },
+            Arc::new(Yes),
+        );
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        l.send("what is on screen?", tx, CancellationToken::new()).await.unwrap();
+        let mut evs = vec![];
+        while let Some(e) = rx.recv().await {
+            evs.push(e);
+        }
+        assert!(evs.iter().any(|e| matches!(e, BackendEvent::ToolUse { name, .. } if name == "mcp__glide__screenshot")), "{evs:?}");
+        assert!(evs.contains(&BackendEvent::ToolResult { is_error: false }));
+        let reqs = seen.lock().unwrap();
+        // The model was offered Glide's screen tools but not the internal approve hook.
+        let names: Vec<String> = reqs[0]["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect();
+        assert!(names.contains(&"click".to_string()) && names.contains(&"run_shell".to_string()));
+        assert!(!names.contains(&"approve".to_string()));
+        // And the screenshot came back as an image.
+        let msgs = reqs[1]["messages"].as_array().unwrap();
+        let tool = msgs.iter().find(|m| m["role"] == "tool").unwrap();
+        assert!(tool["content"].as_str().unwrap().contains("Calculator"));
+        let img = msgs.last().unwrap();
+        assert_eq!(img["role"], "user");
+        assert!(img["content"][1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/jpeg;base64,"));
+    }
 }
+

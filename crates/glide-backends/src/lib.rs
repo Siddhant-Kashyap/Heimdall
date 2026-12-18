@@ -2,6 +2,7 @@
 
 pub mod api_loop;
 mod api_tools;
+pub mod mcp_client;
 pub mod claude;
 mod claude_parse;
 pub mod codex;

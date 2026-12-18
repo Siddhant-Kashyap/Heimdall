@@ -854,6 +854,8 @@ dependencies = [
  "async-trait",
  "axum",
  "futures-util",
+ "glide-mcp",
+ "image",
  "reqwest",
  "serde",
  "serde_json",
