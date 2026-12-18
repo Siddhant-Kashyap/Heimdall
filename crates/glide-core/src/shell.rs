@@ -52,6 +52,14 @@ impl ShellBridge {
         let _ = tx.send(r);
     }
 
+    /// Fire-and-forget message to the extension, e.g. {"type":"hands",…}.
+    pub fn notify(&self, msg: &Value) -> bool {
+        match self.conn.lock().unwrap().as_ref() {
+            Some((_, c)) => c.send(msg.to_string()).is_ok(),
+            None => false,
+        }
+    }
+
     pub async fn call(&self, method: &str, params: Value, timeout: Duration) -> Reply {
         let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
         let (tx, rx) = oneshot::channel();

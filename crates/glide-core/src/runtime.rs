@@ -164,16 +164,9 @@ impl Runtime {
         &self.immersive
     }
 
-    /// Turns immersive mode on or off (None = toggle). Returns whether it is now on.
-    pub async fn immersive(self: &Arc<Self>, on: Option<bool>, sites: &[(String, String, String)]) -> anyhow::Result<bool> {
-        let want = on.unwrap_or(!self.immersive.is_on());
-        if want {
-            self.tts.stop();
-            self.immersive.start(self, sites).await?;
-        } else {
-            self.immersive.stop();
-        }
-        Ok(want)
+    /// Immersive mode: show the launcher, toggle, or turn it off.
+    pub async fn immersive(self: &Arc<Self>, action: crate::immersive::Action, sites: &[(String, String, String)]) -> anyhow::Result<()> {
+        self.immersive.act(self, action, sites).await
     }
 
     /// Glide's eyes and hands (the GNOME Shell extension).

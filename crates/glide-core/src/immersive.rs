@@ -1,6 +1,11 @@
 //! Immersive mode: a full-screen camera view where you grab app orbs with your hand
 //! and spread your fingers to open them. The page (../../../immersive/) runs in a
 //! Chrome kiosk window with its own profile; hand tracking is MediaPipe, on-device.
+//!
+//! Two modes: the launcher (the camera view, full screen) and desktop mode, where
+//! the page is tucked away but keeps tracking, and streams the hands to the GNOME
+//! Shell extension, which draws them over the desktop and moves, resizes, minimizes
+//! and closes windows.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -47,11 +52,42 @@ pub struct Tile {
     pub icon_path: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    #[default]
+    Launcher,
+    Desktop,
+}
+
+impl Mode {
+    fn as_str(self) -> &'static str {
+        match self {
+            Mode::Launcher => "launcher",
+            Mode::Desktop => "desktop",
+        }
+    }
+}
+
+/// What `glide immersive` / the hotkey / a gesture asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// Start, or bring the launcher back if already running.
+    #[default]
+    Show,
+    /// Off → launcher; launcher → off; desktop mode → launcher.
+    Toggle,
+    Off,
+}
+
 #[derive(Default)]
 pub struct Immersive {
     server: OnceCell<(u16, String)>,
     browser: Mutex<Option<u32>>,
     tiles: Mutex<Vec<Tile>>,
+    mode: Mutex<Mode>,
+    /// Messages to the page over its WebSocket.
+    page: Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>>,
 }
 
 #[derive(Clone)]
@@ -71,6 +107,58 @@ impl Immersive {
         self.browser.lock().unwrap().is_some()
     }
 
+    pub fn mode(&self) -> Mode {
+        *self.mode.lock().unwrap()
+    }
+
+    /// Switches between the launcher and desktop mode.
+    pub async fn set_mode(&self, rt: &Arc<Runtime>, mode: Mode) {
+        if !self.is_on() {
+            return;
+        }
+        if mode == Mode::Desktop && !rt.shell().available() {
+            // Without the extension there is nothing to draw hands on or move windows with.
+            rt.notice("Hand control on the desktop needs the Glide GNOME extension: log out and back in once.");
+            self.stop();
+            return;
+        }
+        *self.mode.lock().unwrap() = mode;
+        self.to_page(&json!({"type": "mode", "mode": mode.as_str()}));
+        if mode == Mode::Launcher {
+            rt.shell().notify(&json!({"type": "hands", "hands": []}));
+        }
+        let shown = rt
+            .shell()
+            .call("immersive_window", json!({"show": mode == Mode::Launcher}), Duration::from_secs(3))
+            .await;
+        if let Err(e) = shown {
+            tracing::warn!("immersive window: {e}");
+        }
+    }
+
+    fn to_page(&self, msg: &Value) {
+        if let Some(tx) = self.page.lock().unwrap().as_ref() {
+            let _ = tx.send(msg.to_string());
+        }
+    }
+
+    pub async fn act(&self, rt: &Arc<Runtime>, action: Action, sites: &[(String, String, String)]) -> Result<()> {
+        match (action, self.is_on(), self.mode()) {
+            (Action::Off, _, _) | (Action::Toggle, true, Mode::Launcher) => {
+                // Out of sight at once; Chrome can take a few seconds to quit.
+                let _ = rt.shell().call("immersive_window", json!({"show": false}), Duration::from_millis(800)).await;
+                self.stop();
+                rt.shell().notify(&json!({"type": "hands", "hands": []}));
+                Ok(())
+            }
+            (_, true, _) => {
+                self.set_mode(rt, Mode::Launcher).await;
+                Ok(())
+            }
+            (_, false, _) => self.start(rt, sites).await,
+        }
+    }
+
     /// Opens the immersive view. Returns once the browser is launched.
     pub async fn start(&self, rt: &Arc<Runtime>, sites: &[(String, String, String)]) -> Result<()> {
         if self.is_on() {
@@ -82,6 +170,7 @@ impl Immersive {
             download_assets(&assets).await?;
         }
         *self.tiles.lock().unwrap() = build_tiles(sites).await;
+        *self.mode.lock().unwrap() = Mode::Launcher;
         let (port, token) = self
             .server
             .get_or_try_init(|| serve(Arc::downgrade(rt)))
@@ -101,6 +190,8 @@ impl Immersive {
                     Some(p) if p == pid => {
                         if !Path::new(&format!("/proc/{pid}")).exists() {
                             *b = None;
+                            drop(b);
+                            rt.shell().notify(&json!({"type": "hands", "hands": []}));
                             return;
                         }
                     }
@@ -112,9 +203,16 @@ impl Immersive {
     }
 
     pub fn stop(&self) {
+        *self.page.lock().unwrap() = None;
         if let Some(pid) = self.browser.lock().unwrap().take() {
-            // The browser runs in its own process group: end all of it.
+            // The browser runs in its own process group: end all of it, forcefully if slow.
             let _ = std::process::Command::new("kill").args(["-TERM", &format!("-{pid}")]).status();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                if Path::new(&format!("/proc/{pid}")).exists() {
+                    let _ = std::process::Command::new("kill").args(["-KILL", &format!("-{pid}")]).status();
+                }
+            });
         }
     }
 
@@ -314,6 +412,11 @@ async fn launch_browser(url: &str) -> Result<u32> {
             "--no-default-browser-check",
             // Camera permission is granted only inside this private profile.
             "--use-fake-ui-for-media-stream",
+            // Keep tracking hands while the window is tucked away (desktop mode).
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-background-media-suspend",
             "--autoplay-policy=no-user-gesture-required",
             "--password-store=basic",
             "--disable-session-crashed-bubble",
@@ -343,6 +446,8 @@ async fn serve(rt: Weak<Runtime>) -> Result<(u16, String)> {
         .route("/api/icon/{id}", get(icon))
         .route("/api/open", post(open))
         .route("/api/exit", post(exit))
+        .route("/api/mode", post(set_mode))
+        .route("/api/ws", get(ws))
         .with_state(ctx);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
@@ -435,11 +540,11 @@ async fn open(State(ctx): State<Ctx>, Query(t): Query<Tok>, Json(req): Json<Open
         _ => spawn_detached("xdg-open", &[&tile.target]),
     };
     tracing::info!("immersive: open {} ({})", tile.name, if opened { "ok" } else { "failed" });
-    // Let the launch animation play, then leave immersive mode.
+    // Let the launch animation play, then step aside: hands keep working on the desktop.
     let rt2 = rt.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(750)).await;
-        rt2.immersive_state().stop();
+        tokio::time::sleep(Duration::from_millis(650)).await;
+        rt2.immersive_state().set_mode(&rt2, Mode::Desktop).await;
     });
     Ok(Json(json!({"opened": opened})))
 }
@@ -450,6 +555,53 @@ async fn exit(State(ctx): State<Ctx>, Query(t): Query<Tok>) -> Result<Json<Value
         rt.immersive_state().stop();
     }
     Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
+struct ModeReq {
+    mode: String,
+}
+
+async fn set_mode(State(ctx): State<Ctx>, Query(t): Query<Tok>, Json(req): Json<ModeReq>) -> Result<Json<Value>, StatusCode> {
+    check(&ctx, &t)?;
+    let rt = ctx.rt.upgrade().ok_or(StatusCode::GONE)?;
+    let mode = if req.mode == "desktop" { Mode::Desktop } else { Mode::Launcher };
+    rt.immersive_state().set_mode(&rt, mode).await;
+    Ok(Json(json!({})))
+}
+
+/// The page's live channel: hands up (forwarded to the shell in desktop mode), mode down.
+async fn ws(
+    State(ctx): State<Ctx>,
+    Query(t): Query<Tok>,
+    upgrade: axum::extract::ws::WebSocketUpgrade,
+) -> Result<Response, StatusCode> {
+    use axum::extract::ws::Message;
+    use futures_util::{SinkExt, StreamExt};
+    check(&ctx, &t)?;
+    let rt = ctx.rt.upgrade().ok_or(StatusCode::GONE)?;
+    Ok(upgrade.on_upgrade(move |socket| async move {
+        let (mut sink, mut stream) = socket.split();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let im = rt.immersive_state();
+        let _ = tx.send(json!({"type": "mode", "mode": im.mode().as_str()}).to_string());
+        *im.page.lock().unwrap() = Some(tx);
+        let down = tokio::spawn(async move {
+            while let Some(m) = rx.recv().await {
+                if sink.send(Message::Text(m.into())).await.is_err() {
+                    break;
+                }
+            }
+        });
+        while let Some(Ok(msg)) = stream.next().await {
+            let Message::Text(text) = msg else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+            if v["type"] == "hands" && im.mode() == Mode::Desktop {
+                rt.shell().notify(&json!({"type": "hands", "hands": v["hands"]}));
+            }
+        }
+        down.abort();
+    }))
 }
 
 fn spawn_detached(bin: &str, args: &[&str]) -> bool {

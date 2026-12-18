@@ -8,9 +8,12 @@ import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import Meta from 'gi://Meta';
+import Cairo from 'cairo';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+import {Desk} from './desk.js';
 
 const BARS = 16;
 const MAX_TEXT_W = 440;
@@ -116,6 +119,7 @@ class Notch {
         this.actor.connect('notify::width', () => this._recenter());
         this.actor.hide();
         this._hands = new Hands();
+        this._handControl = new HandControl(this);
         this._connect();
     }
 
@@ -156,6 +160,8 @@ class Notch {
                 const msg = JSON.parse(line);
                 if (msg.type === 'rpc')
                     this._handleRpc(msg);
+                else if (msg.type === 'hands')
+                    this._handControl.update(msg.hands ?? []);
                 else
                     this._onEvent(msg);
             } catch (e) {
@@ -483,6 +489,7 @@ class Notch {
         this._timers.clear();
         Main.layoutManager.disconnect(this._monitorsId);
         this._hands.destroy();
+        this._handControl.destroy();
         this.actor.destroy();
     }
 }
@@ -516,6 +523,267 @@ function isTerminal(app) {
     return /terminal|ptyxis|console|konsole|alacritty|kitty|wezterm|xterm|tilix|terminator|foot|ghostty/i.test(app);
 }
 
+const IMMERSIVE_TITLE = 'Glide · Immersive';
+
+/** Normal windows on the current workspace that can be moved, topmost first. */
+function desktopWindows() {
+    const ws = global.workspace_manager.get_active_workspace();
+    const list = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, ws)
+        .filter(w => !w.minimized && w.showing_on_its_workspace?.() !== false && w.get_title() !== IMMERSIVE_TITLE);
+    return global.display.sort_windows_by_stacking(list).reverse();
+}
+
+function isMaximized(w) {
+    if (w.is_maximized)
+        return w.is_maximized();
+    return w.get_maximized?.() === Meta.MaximizeFlags.BOTH;
+}
+
+function unmaximize(w) {
+    if (w.set_unmaximize_flags)   // Mutter 18+
+        w.unmaximize();
+    else
+        w.unmaximize(Meta.MaximizeFlags.BOTH);
+}
+
+function maximize(w) {
+    if (w.set_maximize_flags)
+        w.maximize();
+    else
+        w.maximize(Meta.MaximizeFlags.BOTH);
+}
+
+/** Window actions shared by hand control and the agent's `window` tool. */
+function windowAction(w, action, r = {}) {
+    switch (action) {
+    case 'focus':
+        Main.activateWindow(w);
+        break;
+    case 'close':
+        w.delete(global.get_current_time());
+        break;
+    case 'minimize':
+        w.minimize();
+        break;
+    case 'maximize':
+        maximize(w);
+        break;
+    case 'restore':
+        if (w.minimized)
+            w.unminimize();
+        if (isMaximized(w))
+            unmaximize(w);
+        Main.activateWindow(w);
+        break;
+    case 'move':
+        if (isMaximized(w))
+            unmaximize(w);
+        w.move_frame(true, Math.round(r.x), Math.round(r.y));
+        break;
+    case 'resize': {
+        if (isMaximized(w))
+            unmaximize(w);
+        const f = w.get_frame_rect();
+        w.move_resize_frame(true, Math.round(r.x ?? f.x), Math.round(r.y ?? f.y), Math.round(r.w ?? f.width), Math.round(r.h ?? f.height));
+        break;
+    }
+    default:
+        throw new Error(`unknown window action ${action}`);
+    }
+}
+
+// Hand control on the desktop: the immersive page tracks the hands (in a hidden
+// window) and streams them here; this draws cursors over everything and moves,
+// resizes, minimizes, closes and maximizes windows. The overlay never takes input.
+class HandControl {
+    constructor(notch) {
+        this._notch = notch;
+        this._desk = new Desk();
+        this._hands = [];
+        this._state = null;
+        this._canvas = new St.DrawingArea({reactive: false, visible: false});
+        this._canvas.connect('repaint', area => this._paint(area));
+        Main.layoutManager.uiGroup.add_child(this._canvas);
+        this._fit();
+        this._monitorsId = Main.layoutManager.connect('monitors-changed', () => this._fit());
+    }
+
+    _fit() {
+        const m = Main.layoutManager.primaryMonitor;
+        if (!m)
+            return;
+        this._mon = {x: m.x, y: m.y, w: m.width, h: m.height};
+        this._canvas.set_position(m.x, m.y);
+        this._canvas.set_size(m.width, m.height);
+    }
+
+    update(raw) {
+        const m = this._mon;
+        if (!m)
+            return;
+        // Hands arrive normalized to the monitor (0..1).
+        this._hands = raw.map(h => ({
+            ...h,
+            x: m.x + h.x * m.w,
+            y: m.y + h.y * m.h,
+            tips: (h.tips ?? []).map(([x, y]) => [m.x + x * m.w, m.y + y * m.h]),
+        }));
+        const wins = desktopWindows();
+        const rects = wins.map(w => {
+            const f = w.get_frame_rect();
+            return {id: w.get_id(), x: f.x, y: f.y, w: f.width, h: f.height};
+        });
+        const state = this._desk.step(this._hands, rects, m, GLib.get_monotonic_time() / 1000);
+        for (const a of state.actions)
+            this._do(a, wins);
+        this._state = {...state, rects};
+        // Front-most so the cursors stay above new windows and menus.
+        Main.layoutManager.uiGroup.set_child_above_sibling(this._canvas, null);
+        this._canvas.visible = this._hands.length > 0 || !!state.grabbed;
+        this._canvas.queue_repaint();
+        // If the stream stops (page closed), clear the overlay.
+        if (this._idle)
+            GLib.source_remove(this._idle);
+        this._idle = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 700, () => {
+            this._idle = 0;
+            this.clear();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    clear() {
+        this._hands = [];
+        this._state = null;
+        this._desk.reset();
+        this._canvas.visible = false;
+    }
+
+    _do(a, wins) {
+        if (a.type === 'launcher') {
+            this._notch._send({cmd: 'immersive', action: 'show'});
+            return;
+        }
+        const w = wins.find(x => x.get_id() === a.id);
+        if (!w)
+            return;
+        try {
+            windowAction(w, a.type, a);
+        } catch (e) {
+            logError(e, 'glide: window action');
+        }
+    }
+
+    _paint(area) {
+        const cr = area.get_context();
+        const m = this._mon;
+        const st = this._state;
+        try {
+            cr.setOperator(Cairo.Operator.CLEAR);
+            cr.paint();
+            cr.setOperator(Cairo.Operator.OVER);
+            if (!st || !m)
+                return;
+            cr.translate(-m.x, -m.y);
+
+            // Glow around hovered / held windows.
+            const lit = new Set([...st.hover.values()]);
+            if (st.grabbed)
+                lit.add(st.grabbed);
+            for (const r of st.rects.filter(x => lit.has(x.id))) {
+                const held = r.id === st.grabbed;
+                for (const [wd, a] of [[10, 0.12], [5, 0.25], [2, 0.9]]) {
+                    cr.setLineWidth(wd);
+                    cr.setSourceRGBA(held ? 0.61 : 0.37, held ? 0.48 : 0.95, 1, a);
+                    roundRect(cr, r.x - 3, r.y - 3, r.w + 6, r.h + 6, 14);
+                    cr.stroke();
+                }
+            }
+
+            // Drop zones while holding a window.
+            for (const z of st.zones ?? []) {
+                const on = st.activeZone === z.name;
+                const [cr_, cg, cb] = z.name === 'close' ? [1, 0.3, 0.38] : z.name === 'minimize' ? [0.37, 0.95, 1] : [0.61, 0.48, 1];
+                cr.newPath();   // showText leaves a current point; don't join to it
+                cr.arc(z.x, z.y, z.r * (on ? 1.18 : 1), 0, 2 * Math.PI);
+                cr.setSourceRGBA(0.02, 0.06, 0.12, on ? 0.85 : 0.6);
+                cr.fillPreserve();
+                cr.setLineWidth(on ? 4 : 2);
+                cr.setSourceRGBA(cr_, cg, cb, on ? 1 : 0.7);
+                cr.stroke();
+                drawZoneIcon(cr, z, [cr_, cg, cb]);
+                cr.selectFontFace('Sans', Cairo.FontSlant.NORMAL, Cairo.FontWeight.BOLD);
+                cr.setFontSize(13);
+                const ext = cr.textExtents(z.label.toUpperCase());
+                cr.moveTo(z.x - ext.width / 2, z.y + z.r + 24);
+                cr.setSourceRGBA(1, 1, 1, on ? 1 : 0.75);
+                cr.showText(z.label.toUpperCase());
+            }
+
+            // Hands: fingertips and a pinch ring.
+            for (const h of this._hands) {
+                cr.newPath();
+                const held = st.grabbed && this._desk.grab && (this._desk.grab.hand === h.id || this._desk.resize?.hand === h.id);
+                const [r, g, b] = held ? [0.75, 0.66, 1] : [0.37, 0.95, 1];
+                for (const [x, y] of h.tips) {
+                    cr.newPath();
+                    cr.arc(x, y, 5, 0, 2 * Math.PI);
+                    cr.setSourceRGBA(1, 1, 1, 0.85);
+                    cr.fill();
+                }
+                const rad = h.pinching ? 11 : 24;
+                for (const [wd, a] of [[9, 0.18], [3, 0.95]]) {
+                    cr.newPath();
+                    cr.arc(h.x, h.y, rad, 0, 2 * Math.PI);
+                    cr.setLineWidth(wd);
+                    cr.setSourceRGBA(r, g, b, a);
+                    cr.stroke();
+                }
+                if (h.pinching) {
+                    cr.newPath();
+                    cr.arc(h.x, h.y, 5, 0, 2 * Math.PI);
+                    cr.setSourceRGBA(1, 1, 1, 0.95);
+                    cr.fill();
+                }
+            }
+        } finally {
+            cr.$dispose();
+        }
+    }
+
+    destroy() {
+        if (this._idle)
+            GLib.source_remove(this._idle);
+        Main.layoutManager.disconnect(this._monitorsId);
+        this._canvas.destroy();
+    }
+}
+
+function roundRect(cr, x, y, w, h, r) {
+    cr.newSubPath();
+    cr.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
+    cr.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+    cr.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+    cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
+    cr.closePath();
+}
+
+function drawZoneIcon(cr, z, [r, g, b]) {
+    const s = 16;
+    cr.newPath();
+    cr.setSourceRGBA(r, g, b, 1);
+    cr.setLineWidth(3.5);
+    cr.setLineCap(Cairo.LineCap.ROUND);
+    if (z.name === 'close') {
+        cr.moveTo(z.x - s, z.y - s); cr.lineTo(z.x + s, z.y + s);
+        cr.moveTo(z.x + s, z.y - s); cr.lineTo(z.x - s, z.y + s);
+    } else if (z.name === 'minimize') {
+        cr.moveTo(z.x - s, z.y + 6); cr.lineTo(z.x + s, z.y + 6);
+    } else {
+        roundRect(cr, z.x - s, z.y - s + 2, 2 * s, 2 * s - 4, 4);
+    }
+    cr.stroke();
+}
+
 // Glide's eyes and hands inside GNOME Shell. Only the Glide daemon (over its private
 // socket) can ask for these.
 class Hands {
@@ -531,6 +799,8 @@ class Hands {
         case 'focus_window': return this.focusWindow(p);
         case 'focused': return this.focused();
         case 'open_app': return this.openApp(p);
+        case 'window': return this.window(p);
+        case 'immersive_window': return this.immersiveWindow(p);
         default: throw new Error(`unknown method ${method}`);
         }
     }
@@ -684,6 +954,49 @@ class Hands {
             throw new Error(`no window with id ${id}`);
         Main.activateWindow(w);
         return {title: w.get_title() ?? ''};
+    }
+
+    /** The agent's window tool: find a window by id, title or app name, then act on it. */
+    window({window: query, action, x, y, width, height}) {
+        const all = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).filter(w => w.get_title() !== IMMERSIVE_TITLE);
+        const tracker = Shell.WindowTracker.get_default();
+        let w;
+        if (query === undefined || query === null || query === '') {
+            w = global.display.focus_window;
+        } else if (typeof query === 'number' || /^\d+$/.test(String(query))) {
+            w = all.find(x => x.get_id() === Number(query));
+        } else {
+            const q = String(query).toLowerCase();
+            const app = x => (tracker.get_window_app(x)?.get_name() ?? x.get_wm_class() ?? '').toLowerCase();
+            w = all.find(x => app(x) === q) ?? all.find(x => app(x).includes(q)) ?? all.find(x => (x.get_title() ?? '').toLowerCase().includes(q));
+        }
+        if (!w)
+            throw new Error(`no window matches "${query}"`);
+        const name = `${tracker.get_window_app(w)?.get_name() ?? ''} — ${w.get_title() ?? ''}`;
+        windowAction(w, action, {x, y, w: width, h: height});
+        const f = w.get_frame_rect();
+        const m = Main.layoutManager.monitors[w.get_monitor()] ?? Main.layoutManager.primaryMonitor;
+        return {
+            window: name, action,
+            frame: {x: f.x, y: f.y, width: f.width, height: f.height},
+            screen: {x: m.x, y: m.y, width: m.width, height: m.height},
+        };
+    }
+
+    /** Shows the immersive launcher (full screen, focused) or tucks it away. */
+    immersiveWindow({show}) {
+        const w = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).find(x => x.get_title() === IMMERSIVE_TITLE)
+            ?? global.get_window_actors().map(a => a.meta_window).find(x => x.get_title() === IMMERSIVE_TITLE);
+        if (!w)
+            return {found: false};
+        if (show) {
+            if (w.minimized)
+                w.unminimize();
+            Main.activateWindow(w);
+        } else {
+            w.minimize();
+        }
+        return {found: true};
     }
 
     openApp({name}) {

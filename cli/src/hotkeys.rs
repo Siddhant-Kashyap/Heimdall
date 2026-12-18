@@ -18,7 +18,7 @@ pub async fn install(remove: bool, exe: &str) -> Result<()> {
     let entries = [
         ("glide-toggle", "Glide: talk", format!("{exe} toggle"), cfg.voice.hotkey.clone()),
         ("glide-stop", "Glide: stop", format!("{exe} stop"), cfg.voice.stop_hotkey.clone()),
-        ("glide-immersive", "Glide: immersive mode", format!("{exe} immersive"), cfg.immersive.hotkey.clone()),
+        ("glide-immersive", "Glide: immersive mode", format!("{exe} immersive --toggle"), cfg.immersive.hotkey.clone()),
     ];
     let mut list = parse_list(&gsettings(&["get", SCHEMA, KEY]).await?);
     for (id, name, command, binding) in &entries {

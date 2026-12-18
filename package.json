@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node immersive/gestures.test.mjs && node gnome-extension/glide@glide.local/desk.test.mjs"
+  }
+}

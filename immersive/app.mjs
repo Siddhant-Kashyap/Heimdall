@@ -3,10 +3,7 @@ import {HandState, Interaction} from './gestures.mjs';
 
 const params = new URLSearchParams(location.search);
 const token = params.get('t') ?? '';
-// Test hook: with ?sim, a test can feed hand landmarks (video-normalized, like MediaPipe's).
-let simFrame = null;
-if (params.has('sim'))
-    window.glideSim = hands => { simFrame = hands; };
+// Test hook: with ?sim, window.glideSim(hands) feeds landmarks (video-normalized, like MediaPipe's).
 const api = (path, body) => fetch(`api/${path}?t=${encodeURIComponent(token)}`, body === undefined
     ? {}
     : {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
@@ -89,10 +86,13 @@ let launching = false;
 async function open(o) {
     if (launching)
         return;
+    if (o.id === OFF_ID) {
+        turnOff();
+        return;
+    }
     launching = true;
     const l = $('launch');
     l.querySelector('.label').textContent = `Opening ${o.name}`;
-    l.style.left = '0';
     l.querySelector('.burst').style.left = `${o.x - 60}px`;
     l.querySelector('.burst').style.top = `${o.y - 60}px`;
     l.classList.add('on');
@@ -100,19 +100,59 @@ async function open(o) {
     await api('open', {id: o.id}).catch(() => {});
 }
 
-function exit() {
-    say('Leaving immersive mode');
+/** Back to the launcher: reset the orbs and the launch animation. */
+function resetLauncher() {
+    launching = false;
+    $('launch').classList.remove('on');
+    interaction.grab = null;
+    for (const o of orbs) {
+        o.el.style.opacity = '';
+        o.held = false;
+        o.scale = 1;
+        o.x = o.home.x;
+        o.y = o.home.y;
+    }
+}
+
+/** Tuck the launcher away; hands keep working on the desktop. */
+function toDesktop() {
+    api('mode', {mode: 'desktop'}).catch(() => {});
+}
+
+function turnOff() {
+    say('Hand control off');
     api('exit', {}).catch(() => window.close());
 }
 
 addEventListener('keydown', e => {
     if (e.key === 'Escape')
-        exit();
+        toDesktop();
 });
+
+// ---- link to the daemon ----------------------------------------------------
+
+let mode = 'launcher';
+let sock = null;
+function connectSocket() {
+    const url = new URL(`api/ws?t=${encodeURIComponent(token)}`, location.href);
+    url.protocol = url.protocol.replace('http', 'ws');
+    sock = new WebSocket(url);
+    sock.onmessage = e => {
+        const m = JSON.parse(e.data);
+        if (m.type === 'mode' && m.mode !== mode) {
+            mode = m.mode;
+            if (mode === 'launcher')
+                resetLauncher();
+        }
+    };
+    sock.onclose = () => setTimeout(connectSocket, 1000);
+}
 
 // ---- hands -----------------------------------------------------------------
 
 const states = {Left: new HandState(), Right: new HandState()};
+// Separate smoothing/pinch state for desktop mode, in desktop coordinates.
+const deskStates = {Left: new HandState({smoothing: 0.5}), Right: new HandState({smoothing: 0.5})};
 let connections = [];
 
 function toScreen(lm) {
@@ -122,6 +162,37 @@ function toScreen(lm) {
     const s = Math.max(W / vw, H / vh);
     const dw = vw * s, dh = vh * s, ox = (W - dw) / 2, oy = (H - dh) / 2;
     return lm.map(p => ({x: ox + (1 - p.x) * dw, y: oy + p.y * dh, z: p.z}));
+}
+
+// Desktop mode: the middle of the camera view covers the whole screen, so you can
+// reach the edges without stretching.
+const REACH = {x0: 0.12, x1: 0.88, y0: 0.1, y1: 0.8};
+function toDesk(lm) {
+    const W = screen.width, H = screen.height;
+    return lm.map(p => ({
+        x: ((1 - p.x) - REACH.x0) / (REACH.x1 - REACH.x0) * W,
+        y: (p.y - REACH.y0) / (REACH.y1 - REACH.y0) * H,
+    }));
+}
+
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
+function sendDesk(res) {
+    if (sock?.readyState !== WebSocket.OPEN)
+        return;
+    const W = screen.width, H = screen.height;
+    const hands = res.landmarks.map((lm, i) => {
+        const label = res.handedness?.[i]?.[0]?.categoryName ?? (i ? 'Left' : 'Right');
+        const pts = toDesk(lm);
+        const h = deskStates[label].update(pts);
+        return {
+            id: label,
+            x: clamp01(h.cursor.x / W), y: clamp01(h.cursor.y / H),
+            pinching: h.pinching, pinchStart: h.pinchStart, pinchEnd: h.pinchEnd, openPalm: h.openPalm,
+            tips: [4, 8, 12, 16, 20].map(k => [clamp01(pts[k].x / W), clamp01(pts[k].y / H)]),
+        };
+    });
+    sock.send(JSON.stringify({type: 'hands', hands}));
 }
 
 function drawHand(pts, h, held) {
@@ -163,87 +234,122 @@ function drawHand(pts, h, held) {
 }
 
 let landmarker = null;
-let frames = 0, fpsT = performance.now(), lastVideoTime = -1;
+let frames = 0, fpsT = performance.now();
+let lastHands = [null, null];
 
-function loop() {
-    requestAnimationFrame(loop);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const now = performance.now();
-    let hands = [null, null];
-    if (simFrame) {
-        const res = {landmarks: simFrame.map(h => h.lm), handedness: simFrame.map(h => [{categoryName: h.label}])};
-        simFrame = null;
-        frames++;
-        $('tracked').textContent = `HANDS ${res.landmarks.length}`;
-        res.landmarks.forEach((lm, i) => {
-            const label = res.handedness[i][0].categoryName;
-            const pts = toScreen(lm);
-            hands[label === 'Right' ? 0 : 1] = {...states[label].update(pts), pts};
-        });
-        lastHands = hands;
-    } else if (landmarker && !params.has('sim') && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-        lastVideoTime = video.currentTime;
-        const res = landmarker.detectForVideo(video, now);
-        frames++;
-        res.landmarks.forEach((lm, i) => {
-            const label = res.handedness?.[i]?.[0]?.categoryName ?? (i ? 'Left' : 'Right');
-            const pts = toScreen(lm);
-            const h = states[label].update(pts);
-            hands[label === 'Right' ? 0 : 1] = {...h, pts};
-        });
-        $('tracked').textContent = `HANDS ${res.landmarks.length}`;
-        lastHands = hands;
-    } else {
-        // No new camera frame: keep the hands, but don't repeat one-shot pinch edges.
-        hands = lastHands.map(h => h && {...h, pinchStart: false, pinchEnd: false});
+/** One detection result (real or simulated): drive the launcher or the desktop. */
+function onResult(res, now) {
+    frames++;
+    if (mode === 'desktop') {
+        lastHands = [null, null];
+        sendDesk(res);
+        return;
     }
-    if (!launching && (landmarker || params.has('sim'))) {
-        for (const ev of interaction.step(hands, now)) {
-            const o = orbs.find(x => x.id === ev.id);
-            if (ev.type === 'grab') {
-                o.held = true;
-                navigator.vibrate?.(10);
-            } else if (ev.type === 'move' && o) {
-                o.x = ev.x;
-                o.y = ev.y;
-            } else if (ev.type === 'expand' && o) {
-                o.scale = 1.15 + ev.amount * 1.9;
-            } else if (ev.type === 'drop' && o) {
-                o.held = false;
-                o.scale = 1;
-                o.x = o.home.x;
-                o.y = o.home.y;
-            } else if (ev.type === 'open' && o) {
-                o.held = false;
-                open(o);
-            } else if (ev.type === 'exit') {
-                exit();
-            }
+    const hands = [null, null];
+    res.landmarks.forEach((lm, i) => {
+        const label = res.handedness?.[i]?.[0]?.categoryName ?? (i ? 'Left' : 'Right');
+        const pts = toScreen(lm);
+        hands[label === 'Right' ? 0 : 1] = {...states[label].update(pts), pts};
+    });
+    lastHands = hands;
+    $('tracked').textContent = `HANDS ${res.landmarks.length}`;
+    if (launching)
+        return;
+    for (const ev of interaction.step(hands, now)) {
+        const o = orbs.find(x => x.id === ev.id);
+        if (ev.type === 'grab') {
+            o.held = true;
+        } else if (ev.type === 'move' && o) {
+            o.x = ev.x;
+            o.y = ev.y;
+        } else if (ev.type === 'expand' && o) {
+            o.scale = 1.15 + ev.amount * 1.9;
+        } else if (ev.type === 'drop' && o) {
+            o.held = false;
+            o.scale = 1;
+            o.x = o.home.x;
+            o.y = o.home.y;
+        } else if (ev.type === 'open' && o) {
+            o.held = false;
+            open(o);
+        } else if (ev.type === 'exit') {
+            toDesktop();
         }
     }
-    hands.forEach(h => h && drawHand(h.pts, h, orbs.some(o => o.held)));
-    render();
-    if (now - fpsT > 1000) {
-        $('fps').textContent = `${Math.round(frames * 1000 / (now - fpsT))} FPS`;
-        frames = 0;
-        fpsT = now;
-        $('clock').textContent = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+}
+
+/** Drawing only; detection runs on its own (it must keep going while hidden). */
+function draw() {
+    requestAnimationFrame(draw);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (mode === 'launcher') {
+        lastHands.forEach(h => h && drawHand(h.pts, h, orbs.some(o => o.held)));
+        render();
     }
 }
-let lastHands = [null, null];
+
+setInterval(() => {
+    const now = performance.now();
+    $('fps').textContent = `${Math.round(frames * 1000 / (now - fpsT))} FPS`;
+    frames = 0;
+    fpsT = now;
+    $('clock').textContent = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+}, 1000);
+
+if (params.has('sim')) {
+    window.glideSim = hands => onResult({landmarks: hands.map(h => h.lm), handedness: hands.map(h => [{categoryName: h.label}])}, performance.now());
+    window.glideMode = () => mode;
+}
+
+/** Reads camera frames straight from the track: unlike requestAnimationFrame this
+ *  keeps running when the window is minimized or covered. */
+async function detectLoop(track) {
+    if (params.has('sim'))
+        return;
+    if ('MediaStreamTrackProcessor' in window) {
+        const reader = new MediaStreamTrackProcessor({track, maxBufferSize: 1}).readable.getReader();
+        for (;;) {
+            const {value: frame, done} = await reader.read();
+            if (done)
+                break;
+            try {
+                if (landmarker)
+                    onResult(landmarker.detectForVideo(frame, performance.now()), performance.now());
+            } catch (e) {
+                console.error(e);
+            } finally {
+                frame.close();
+            }
+        }
+        return;
+    }
+    // Fallback: poll the video element.
+    let last = -1;
+    setInterval(() => {
+        if (landmarker && video.readyState >= 2 && video.currentTime !== last) {
+            last = video.currentTime;
+            onResult(landmarker.detectForVideo(video, performance.now()), performance.now());
+        }
+    }, 30);
+}
 
 // ---- start -----------------------------------------------------------------
 
+const OFF_ID = '__off';
+
 async function start() {
     const tiles = await (await api('tiles')).json();
+    tiles.push({id: OFF_ID, name: 'Hands off', glyph: '⏻', color: '#ff7a8a'});
     orbs = tiles.map(makeOrb);
     layout();
     addEventListener('resize', layout);
     render();
-    requestAnimationFrame(loop);
+    requestAnimationFrame(draw);
+    connectSocket();
 
+    let stream;
     try {
-        const stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 1280}, height: {ideal: 720}, facingMode: 'user'}, audio: false});
+        stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 1280}, height: {ideal: 720}, facingMode: 'user'}, audio: false});
         video.srcObject = stream;
         await video.play();
     } catch (e) {
@@ -266,6 +372,7 @@ async function start() {
         landmarker = await make('GPU').catch(() => make('CPU'));
         say('Raise your hand', false);
         setTimeout(() => say('', true), 1800);
+        detectLoop(stream.getVideoTracks()[0]);
     } catch (e) {
         say(`Hand tracking failed to load · click an app or press Esc`);
         console.error(e);

@@ -70,6 +70,7 @@ const EXT_FILES: &[(&str, &str)] = &[
     ("metadata.json", include_str!("../../gnome-extension/glide@glide.local/metadata.json")),
     ("extension.js", include_str!("../../gnome-extension/glide@glide.local/extension.js")),
     ("stylesheet.css", include_str!("../../gnome-extension/glide@glide.local/stylesheet.css")),
+    ("desk.js", include_str!("../../gnome-extension/glide@glide.local/desk.js")),
 ];
 
 fn ext_dir() -> PathBuf {

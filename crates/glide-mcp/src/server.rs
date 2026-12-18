@@ -278,6 +278,34 @@ impl GlideTools {
     }
 
     #[tool(
+        name = "window",
+        description = "Manage a window: close, minimize, maximize, restore, focus, move (x, y) or resize (width, height, optionally x, y). \
+Find it by app name, part of its title, or id; omit `window` for the focused one. The result gives the window's frame and the screen size \
+(call it with action `focus` first if you need them to plan a move or resize). \
+Closing works like clicking the window's close button, so apps still ask about unsaved work."
+    )]
+    async fn window(&self, Parameters(a): Parameters<ManageWindowArgs>) -> CallToolResult {
+        const ACTIONS: &[&str] = &["close", "minimize", "maximize", "restore", "focus", "move", "resize"];
+        if !ACTIONS.contains(&a.action.as_str()) {
+            return fail(format!("unknown action `{}`; use one of {}", a.action, ACTIONS.join(", ")));
+        }
+        let params = json!({"window": a.window, "action": a.action, "x": a.x, "y": a.y, "width": a.width, "height": a.height});
+        match self.shell("window", params.clone()).await {
+            Ok(v) => {
+                self.host.log_action(json!({"tool": "window", "input": params, "allowed": true}));
+                done(format!(
+                    "{}: {}. Frame now {}; screen {}.",
+                    v["window"].as_str().unwrap_or("window"),
+                    a.action,
+                    v["frame"],
+                    v["screen"]
+                ))
+            }
+            Err(e) => e,
+        }
+    }
+
+    #[tool(
         name = "open_app",
         description = "Open an installed app by name (or bring it to the front if already open). Prefer this over launching apps from the shell."
     )]

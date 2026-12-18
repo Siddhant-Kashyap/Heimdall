@@ -25,8 +25,11 @@ pub enum Request {
     },
     /// Switch voice: a preset name (andrew, ava, neerja, prabhat), "next", or an Edge voice id.
     Voice { name: String },
-    /// Immersive mode on/off; None toggles.
-    Immersive { on: Option<bool> },
+    /// Immersive mode: show (start or bring back the launcher), toggle, or off.
+    Immersive {
+        #[serde(default)]
+        action: glide_core::immersive::Action,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

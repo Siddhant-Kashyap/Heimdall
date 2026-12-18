@@ -126,6 +126,25 @@ pub struct WindowArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ManageWindowArgs {
+    /// Which window: an app name ("chrome"), part of a title, or an id from list_windows. Omit for the focused window.
+    #[serde(default)]
+    pub window: Option<String>,
+    /// close, minimize, maximize, restore, focus, move or resize.
+    pub action: String,
+    /// For move/resize: new top-left corner in screen pixels.
+    #[serde(default)]
+    pub x: Option<i64>,
+    #[serde(default)]
+    pub y: Option<i64>,
+    /// For resize: new size in screen pixels.
+    #[serde(default)]
+    pub width: Option<i64>,
+    #[serde(default)]
+    pub height: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct OpenAppArgs {
     /// App name, e.g. "Firefox", "Files", "Settings", "Text Editor".
     pub name: String,
