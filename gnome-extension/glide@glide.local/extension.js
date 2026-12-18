@@ -113,7 +113,10 @@ class Notch {
                 this._render();
         });
 
-        Main.layoutManager.addTopChrome(this.actor, {trackFullscreen: true});
+        // Not trackFullscreen: it sets `visible` itself, which un-hides the notch when
+        // a window leaves fullscreen even if there is no daemon to show.
+        Main.layoutManager.addTopChrome(this.actor);
+        this._fullscreenId = global.display.connect('in-fullscreen-changed', () => this._render());
         this._monitorsId = Main.layoutManager.connect('monitors-changed', () => this._recenter());
         // Position always follows width, so the notch stays centred while it grows or shrinks.
         this.actor.connect('notify::width', () => this._recenter());
@@ -334,7 +337,8 @@ class Notch {
 
     _render() {
         const s = this._state;
-        if (s === 'hidden') {
+        const covered = s === 'idle' && Main.layoutManager.primaryMonitor?.inFullscreen;
+        if (s === 'hidden' || covered) {
             this.actor.hide();
             this._stopAnim();
             return;
@@ -488,6 +492,7 @@ class Notch {
             GLib.source_remove(id);
         this._timers.clear();
         Main.layoutManager.disconnect(this._monitorsId);
+        global.display.disconnect(this._fullscreenId);
         this._hands.destroy();
         this._handControl.destroy();
         this.actor.destroy();
