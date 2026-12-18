@@ -29,3 +29,7 @@ glide wake "hey glide"                         # optional wake word
 ## Status
 
 Linux (GNOME, Wayland) works today. Planned next: screen control, a desktop app, immersive hand-gesture mode, then macOS and Android. The design is in `docs/superpowers/specs/`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
