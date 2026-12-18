@@ -1,0 +1,18 @@
+[package]
+name = "glide-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glide-backends.workspace = true
+glide-voice.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+toml.workspace = true
+dirs.workspace = true

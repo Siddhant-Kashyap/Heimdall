@@ -148,7 +148,7 @@ Linux implementation:
 
 **tts** (`glide-voice`)
 - The sentence splitter takes `TextDelta`s and emits complete sentences on `.`, `?`, `!`, newline, or after 200 chars at a comma. It skips code blocks and long paths. Code isn't spoken aloud; the pill shows it.
-- Native Edge TTS websocket client in Rust (`msedge-tts` crate or an equivalent). Fallback: the `edge-tts` binary at `edge_tts_bin` if that's set, otherwise `edge-tts` on `PATH`. The first-run wizard searches common venv locations and fills in `edge_tts_bin` (on this machine: `~/VideoEditing/reels/systemDesign/.venv-tts/bin/edge-tts`).
+- A **persistent Edge TTS worker**: one long-lived Python process using the `edge_tts` library, started once and kept warm. It reads sentences as JSON lines on stdin and writes framed MP3 bytes on stdout. Why not a native Rust client: edge-tts 7.x computes a `Sec-MS-GEC` token with a custom algorithm Microsoft changes from time to time; the upstream library tracks it, a Rust port would break silently. Glide creates its own venv with `uv` at `~/.local/share/glide/tts-venv` (`glide setup`), and never depends on other projects' venvs (the reel-builder venv on this machine turned out to be broken). `tts_python` in config overrides the interpreter.
 - Pipelined: sentence N+1 is synthesized while N plays (`rodio`). Interruptible.
 - `tts = false` disables speech, and the pill still shows the text.
 
@@ -202,7 +202,7 @@ wake_sensitivity = 0.5
 tts = true
 tts_voice = "en-IN-NeerjaNeural"
 tts_rate = "+10%"
-edge_tts_bin = ""            # fallback path, optional
+tts_python = ""             # optional: python with edge_tts installed; default = glide-managed venv
 [session]
 idle_reset_min = 10
 ```
@@ -224,7 +224,7 @@ Latency target from end of speech to first action or spoken word: **under 1 s of
 
 - Backend CLI not installed or not logged in: the wizard and settings show its status. At runtime, the pill shows and speaks the exact fix (for example, "Run `claude` once to log in").
 - Backend process crashes: restart once with `--resume`. If it fails again, report the error and fall back to Idle.
-- Edge TTS network failure: try the fallback binary, then go text-only and show a "voice offline" notice.
+- Edge TTS network failure: restart the worker once, then go text-only and show a "voice offline" notice.
 - Portal denied or token invalid: screen tools return a clear error to the agent, so it falls back to shell, and the pill offers "grant screen access".
 - STT empty or very low confidence: the pill shows "Didn't catch that", with no backend call.
 - Rule engine `Ask` with no answer within 30 s: deny.
