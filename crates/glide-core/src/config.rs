@@ -1,0 +1,122 @@
+//! `~/.config/glide/config.toml`. Every field has a default, so a partial file is fine.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Config {
+    pub backend: BackendConfig,
+    pub voice: VoiceConfig,
+    pub session: SessionConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct BackendConfig {
+    /// claude | codex | gemini | api
+    pub active: String,
+    pub claude: ClaudeSection,
+}
+
+impl Default for BackendConfig {
+    fn default() -> Self {
+        Self { active: "claude".into(), claude: ClaudeSection::default() }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ClaudeSection {
+    pub bin: String,
+    pub model: String,
+    /// low | medium | high (optional)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+impl Default for ClaudeSection {
+    fn default() -> Self {
+        Self { bin: "claude".into(), model: "sonnet".into(), effort: None }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct VoiceConfig {
+    pub tts: bool,
+    pub tts_voice: String,
+    pub tts_rate: String,
+    /// Python with `edge_tts` installed. Empty = Glide-managed venv.
+    pub tts_python: String,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            tts: true,
+            tts_voice: "en-IN-NeerjaNeural".into(),
+            tts_rate: "+10%".into(),
+            tts_python: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SessionConfig {
+    pub idle_reset_min: u64,
+}
+
+impl Default for SessionConfig {
+    fn default() -> Self {
+        Self { idle_reset_min: 10 }
+    }
+}
+
+impl Config {
+    /// Loads the user's config, or defaults when there is no file.
+    pub fn load() -> Result<Config> {
+        let path = crate::paths::config_file();
+        match std::fs::read_to_string(&path) {
+            Ok(s) => toml::from_str(&s).with_context(|| format!("invalid config in {}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+
+    pub fn default_toml() -> String {
+        toml::to_string_pretty(&Config::default()).expect("default config serializes")
+    }
+
+    pub fn tts_python(&self) -> PathBuf {
+        if self.voice.tts_python.is_empty() {
+            crate::paths::tts_venv_python()
+        } else {
+            PathBuf::from(&self.voice.tts_python)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_file_fills_defaults() {
+        let c: Config = toml::from_str("[backend.claude]\nmodel = \"haiku\"\n").unwrap();
+        assert_eq!(c.backend.claude.model, "haiku");
+        assert_eq!(c.backend.claude.bin, "claude");
+        assert_eq!(c.backend.active, "claude");
+        assert_eq!(c.voice.tts_voice, "en-IN-NeerjaNeural");
+        assert!(c.voice.tts);
+    }
+
+    #[test]
+    fn default_round_trips() {
+        let c: Config = toml::from_str(&Config::default_toml()).unwrap();
+        assert_eq!(c, Config::default());
+    }
+}
