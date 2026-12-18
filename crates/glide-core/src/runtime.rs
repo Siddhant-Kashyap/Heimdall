@@ -26,6 +26,9 @@ pub enum UiEvent {
     Heard { text: String, stt_ms: u64 },
     /// A short message for the user (e.g. "Didn't catch that.").
     Notice { text: String },
+    /// Glide needs a yes/no from the user.
+    ConfirmRequest { id: u64, question: String },
+    ConfirmResolved { id: u64, approved: bool },
 }
 
 impl UiEvent {
@@ -35,7 +38,11 @@ impl UiEvent {
             | UiEvent::AssistantDelta { turn, .. }
             | UiEvent::Activity { turn, .. }
             | UiEvent::TurnEnded { turn, .. } => *turn,
-            UiEvent::Listening { .. } | UiEvent::Heard { .. } | UiEvent::Notice { .. } => 0,
+            UiEvent::Listening { .. }
+            | UiEvent::Heard { .. }
+            | UiEvent::Notice { .. }
+            | UiEvent::ConfirmRequest { .. }
+            | UiEvent::ConfirmResolved { .. } => 0,
         }
     }
 }
@@ -55,6 +62,10 @@ pub struct Runtime {
     next_turn: AtomicU64,
     backend_name: &'static str,
     voice: Option<Arc<crate::voice_in::VoiceIn>>,
+    pub(crate) pending: Mutex<Option<crate::confirm::PendingConfirm>>,
+    pub(crate) next_confirm: AtomicU64,
+    /// Keeps the MCP server alive as long as the runtime.
+    _mcp: Mutex<Option<glide_mcp::McpServer>>,
 }
 
 impl Runtime {
@@ -86,6 +97,9 @@ impl Runtime {
             next_turn: AtomicU64::new(1),
             backend_name: backend.name(),
             voice,
+            pending: Mutex::new(None),
+            next_confirm: AtomicU64::new(1),
+            _mcp: Mutex::new(None),
         });
         tokio::spawn(turn_loop(backend, rx, events, active, tts));
         rt
@@ -106,8 +120,19 @@ impl Runtime {
         turn
     }
 
+    /// Keep `server` running for the runtime's lifetime.
+    pub fn keep_mcp(&self, server: glide_mcp::McpServer) {
+        *self._mcp.lock().unwrap() = Some(server);
+    }
+
+    /// The running (or most recently queued) turn id, 0 if none.
+    pub fn current_turn(&self) -> u64 {
+        self.active.lock().unwrap().first().map(|(t, _)| *t).unwrap_or(0)
+    }
+
     /// Cancel the running turn, drop queued ones, and silence speech.
     pub fn stop(&self) {
+        self.answer(false);
         for (_, token) in self.active.lock().unwrap().iter() {
             token.cancel();
         }

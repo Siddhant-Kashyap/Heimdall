@@ -10,12 +10,15 @@ pub enum Request {
     Stop,
     Status,
     Toggle,
+    Answer { yes: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
     Ok,
+    /// Nothing to act on (e.g. no open question).
+    Nothing,
     Status { busy: bool, listening: bool, backend: String },
 }
 

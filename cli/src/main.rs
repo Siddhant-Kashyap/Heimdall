@@ -49,6 +49,11 @@ enum Cmd {
         #[arg(long)]
         remove: bool,
     },
+    /// Answer Glide's open question.
+    Confirm {
+        #[arg(value_parser = ["yes", "no"])]
+        answer: String,
+    },
     /// Stop what Glide is doing and saying.
     Stop,
     /// Show whether Glide is running and busy.
@@ -75,6 +80,7 @@ async fn main() -> Result<()> {
         Cmd::Toggle => simple(Request::Toggle).await,
         Cmd::Listen { wav } => listen(wav).await,
         Cmd::Hotkeys { remove } => hotkeys::run(remove).await,
+        Cmd::Confirm { answer } => simple(Request::Answer { yes: answer == "yes" }).await,
         Cmd::Stop => simple(Request::Stop).await,
         Cmd::Status => simple(Request::Status).await,
         Cmd::Setup => setup::run().await,
@@ -92,7 +98,7 @@ async fn daemon() -> Result<()> {
     let listener = UnixListener::bind(&sock).with_context(|| format!("binding {}", sock.display()))?;
     set_private(&sock);
     let cfg = Config::load()?;
-    let rt = build_runtime(&cfg, true, true)?;
+    let rt = build_runtime(&cfg, true, true).await?;
     eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), sock.display());
 
     // Show activity in the daemon's own terminal too.
@@ -125,6 +131,7 @@ async fn daemon() -> Result<()> {
         }
     }
     let _ = std::fs::remove_file(&sock);
+    let _ = std::fs::remove_file(paths::runtime_dir().join(format!("glide-mcp-{}.json", std::process::id())));
     Ok(())
 }
 
@@ -166,6 +173,10 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
             rt.toggle();
             write_json(&mut w, &Reply::Ok).await?;
         }
+        Request::Answer { yes } => {
+            let reply = if rt.answer(yes) { Reply::Ok } else { Reply::Nothing };
+            write_json(&mut w, &reply).await?;
+        }
     }
     Ok(())
 }
@@ -193,7 +204,7 @@ async fn say(text: String, voice: bool) -> Result<()> {
         return say_via_daemon(stream, text).await;
     }
     let cfg = Config::load()?;
-    let rt = build_runtime(&cfg, voice, false)?;
+    let rt = build_runtime(&cfg, voice, false).await?;
     let mut rx = rt.subscribe();
     let turn = rt.submit(text);
     let mut p = Printer::default();
@@ -257,11 +268,12 @@ async fn simple(req: Request) -> Result<()> {
             let state = if listening { "listening" } else if busy { "busy" } else { "idle" };
             println!("glide daemon running · backend: {backend} · {state}")
         }
-        Some(Reply::Ok) => {
-            if matches!(req, Request::Stop) {
-                println!("stopped")
-            }
-        }
+        Some(Reply::Ok) => match req {
+            Request::Stop => println!("stopped"),
+            Request::Answer { yes } => println!("answered {}", if yes { "yes" } else { "no" }),
+            _ => {}
+        },
+        Some(Reply::Nothing) => println!("Glide isn't asking anything right now"),
         None => println!("no reply from daemon"),
     }
     Ok(())
@@ -287,7 +299,7 @@ async fn listen(wav: Option<std::path::PathBuf>) -> Result<()> {
         None => None,
     };
     let cfg = Config::load()?;
-    let rt = build_runtime(&cfg, true, true)?;
+    let rt = build_runtime(&cfg, true, true).await?;
     let mut rx = rt.subscribe();
     let mut p = Printer::default();
     eprintln!("loading speech model…");

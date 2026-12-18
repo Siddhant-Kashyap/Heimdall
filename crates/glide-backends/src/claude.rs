@@ -25,6 +25,10 @@ pub struct ClaudeConfig {
     pub append_system_prompt: String,
     pub cwd: PathBuf,
     pub extra_args: Vec<String>,
+    /// File with `--mcp-config` JSON (kept private: it holds a token).
+    pub mcp_config: Option<PathBuf>,
+    /// MCP tool that answers permission prompts, e.g. `mcp__glide__approve`.
+    pub permission_tool: Option<String>,
 }
 
 struct Proc {
@@ -79,8 +83,22 @@ impl ClaudeCode {
         }
         a.push("--allowedTools".into());
         a.push(c.allowed_tools.join(","));
-        a.push("--permission-prompts".into());
-        a.push("none".into());
+        if let Some(cfg) = &c.mcp_config {
+            a.push("--mcp-config".into());
+            a.push(cfg.display().to_string());
+        }
+        match &c.permission_tool {
+            Some(tool) => {
+                a.push("--permission-prompt-tool".into());
+                a.push(tool.clone());
+                a.push("--permission-prompts".into());
+                a.push("host".into());
+            }
+            None => {
+                a.push("--permission-prompts".into());
+                a.push("none".into());
+            }
+        }
         a.push("--append-system-prompt".into());
         a.push(c.append_system_prompt.clone());
         if let Some(id) = resume {
@@ -256,6 +274,8 @@ mod tests {
             append_system_prompt: "P".into(),
             cwd: "/home/x".into(),
             extra_args: vec![],
+            mcp_config: None,
+            permission_tool: None,
         }
     }
 
@@ -274,6 +294,15 @@ mod tests {
         assert!(has_pair(&a, "--setting-sources", "project"));
         assert!(has_pair(&a, "--add-dir", "/home/x"));
         assert!(!c.build_args(None).contains(&"--resume".to_string()));
+        let c = ClaudeCode::new(ClaudeConfig {
+            mcp_config: Some("/run/g.json".into()),
+            permission_tool: Some("mcp__glide__approve".into()),
+            ..cfg("sonnet")
+        });
+        let a = c.build_args(None);
+        assert!(has_pair(&a, "--mcp-config", "/run/g.json"));
+        assert!(has_pair(&a, "--permission-prompt-tool", "mcp__glide__approve"));
+        assert!(has_pair(&a, "--permission-prompts", "host"));
     }
 
     async fn turn(c: &mut ClaudeCode, text: &str) -> (String, BackendEvent) {

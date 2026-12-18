@@ -41,6 +41,15 @@ impl Printer {
                 self.end_line(&mut out);
                 let _ = writeln!(out, "\x1b[2m   (understood in {stt_ms} ms)\x1b[0m");
             }
+            UiEvent::ConfirmRequest { question, .. } => {
+                self.end_line(&mut out);
+                let _ = writeln!(out, "\x1b[1;33m  ❓ {question}\x1b[0m \x1b[2m(say yes/no · or `glide confirm yes|no`)\x1b[0m");
+            }
+            UiEvent::ConfirmResolved { approved, .. } => {
+                self.end_line(&mut out);
+                let (c, t) = if *approved { ("32", "✓ approved") } else { ("31", "✗ declined") };
+                let _ = writeln!(out, "\x1b[{c}m  {t}\x1b[0m");
+            }
             UiEvent::Notice { text } => {
                 self.end_line(&mut out);
                 let _ = writeln!(out, "\x1b[33m  {text}\x1b[0m");

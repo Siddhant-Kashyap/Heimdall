@@ -149,6 +149,9 @@ impl Runtime {
             return self.notice("Didn't catch that.");
         }
         self.emit(UiEvent::Heard { text: text.clone(), stt_ms });
+        if self.answer_by_voice(&text) {
+            return;
+        }
         if is_stop_phrase(&text) {
             self.stop();
             return self.notice("Stopped.");

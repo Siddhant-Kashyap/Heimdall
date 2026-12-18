@@ -28,3 +28,10 @@ glide-mcp = { path = "crates/glide-mcp" }
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+# Keep debug builds small (the disk on the dev machine is tight).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
