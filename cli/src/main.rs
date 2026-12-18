@@ -90,8 +90,10 @@ async fn daemon() -> Result<()> {
         }
     });
 
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
         tokio::select! {
+            _ = term.recv() => break,
             conn = listener.accept() => {
                 let (stream, _) = conn?;
                 let rt = rt.clone();
