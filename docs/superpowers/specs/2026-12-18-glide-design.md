@@ -34,7 +34,12 @@ Target machine: Ubuntu, GNOME on Wayland, Intel CPU (8 threads, no discrete GPU)
 
 ## 3. Architecture
 
-One Tauri 2 process. All logic lives in reusable Rust crates. The web UI is a thin view.
+All logic lives in a headless **runtime** (`glide-core::Runtime`) that wires together trigger, STT, orchestrator, backends, MCP server and TTS. It can be hosted two ways:
+
+- **`glide daemon`** (from `cli/`): runs the runtime with no GUI and listens on `$XDG_RUNTIME_DIR/glide.sock`. This is the host for build steps 1–3, and remains useful for debugging.
+- **Tauri 2 app** (from step 4): embeds the same `Runtime` in-process and adds the UI. It also listens on `glide.sock`, so the `glide` CLI works with either host. Only one host runs at a time (lock file).
+
+The web UI is a thin view over runtime events.
 
 ```
 trigger (hotkey/wake word) → stt (VAD + Parakeet) → orchestrator → backend
@@ -57,7 +62,7 @@ glide/
     glide-mcp/        MCP server (Streamable HTTP on 127.0.0.1, random port + bearer token)
     glide-platform/   Platform trait + linux/ impl (macos/ later)
   app/                Tauri 2 shell + web UI
-  cli/                `glide` binary: toggle | stop | say "<text>" | status
+  cli/                `glide` binary: daemon | toggle | stop | say "<text>" | status
   gnome-extension/    window list/focus/move over D-Bus
 ```
 
@@ -73,12 +78,15 @@ glide/
 - `cpal` captures 16 kHz mono. Silero VAD treats 400 ms of trailing silence as end of speech (configurable), with a hard cap of 30 s.
 - Parakeet runs on the whole utterance through sherpa-onnx. Models load once at startup and stay in memory.
 - Output: `Transcript { text, duration_ms }`.
-- Also used for spoken confirmations: "yes/yeah/do it/haan" vs "no/cancel/stop/nahi".
+- Also used for spoken confirmations. Parakeet v2 is English-only, so v1 matches English phrases: yes / yeah / yep / do it / go ahead / confirm vs no / nope / cancel / stop / don't. Anything else re-asks once, then denies. Hindi words ("haan", "nahi") are a v2 item via Parakeet v3 (multilingual).
+- "Didn't catch that" heuristic (sherpa transducers give no reliable confidence score): VAD speech duration < 300 ms, or a transcript with fewer than 2 letters after trimming.
 
 **orchestrator** (`glide-core`)
 - States: `Idle → Listening → Transcribing → Thinking/Acting → (AwaitingConfirm) → Speaking → Idle`.
 - Owns the active backend session. Keeps it warm and resets after `idle_reset_min` (default 10) minutes of no use. The user can also say "new conversation".
-- Barge-in: a trigger while Speaking stops TTS and starts Listening.
+- Speaking overlaps with Thinking/Acting (TTS plays while the agent works). A `speaking` flag is tracked alongside the main state, not as a separate step.
+- Trigger while busy (Thinking, Acting or speaking): stop TTS immediately and start Listening; the agent keeps working. If the utterance is a stop phrase ("stop", "cancel", "ruko"), cancel the turn. Otherwise queue it as a follow-up message, sent once the current turn finishes (Claude stream-json accepts queued input; other backends receive it as the next turn).
+- Trigger while AwaitingConfirm: the utterance is treated as the yes/no answer.
 - Cancel (stop hotkey, "stop", ✕ in the pill): backend `cancel()`, flush TTS, platform `release_all_inputs()`.
 - Publishes `UiEvent`s to the event bus: state, transcript, assistant text delta, tool activity, confirm request, error.
 
@@ -96,7 +104,7 @@ enum BackendEvent { TextDelta(String), ToolUse{name, summary}, ToolResult{..}, D
 - **ClaudeCode:** one long-lived process, `claude -p --input-format stream-json --output-format stream-json --verbose --mcp-config <glide.json> --permission-prompt-tool mcp__glide__approve --append-system-prompt <glide prompt> --model <cfg>`. Each user turn is one JSON line written to stdin. Cancel sends an interrupt control message if one is supported, otherwise SIGINT, then respawns with `--resume <session_id>`.
 - **Codex:** `codex app-server` (JSON-RPC over stdio). Thread per session. MCP server registered through config override. Approval requests from the server go to the rule engine and then the UI. Uses a low reasoning-effort setting by default.
 - **Gemini:** no persistent headless mode, so each turn spawns `gemini -p <text> --output-format stream-json --resume <id>` with Glide's MCP server configured. The shell tool is excluded and Glide's guarded `run_shell` MCP tool is used instead, because headless Gemini has no approval hook.
-- **ApiLoop:** Glide's own agent loop in Rust. Speaks OpenAI-compatible `/v1/chat/completions` (streaming, tools) and Anthropic Messages. Exposes the same MCP tool set plus `run_shell`, `read_file` and `write_file`, all guarded by the rule engine. A max-step limit (default 25) applies.
+- **ApiLoop:** Glide's own agent loop in Rust. Speaks OpenAI-compatible `/v1/chat/completions` (streaming, tools) and Anthropic Messages. Calls the glide-mcp tool handlers directly in-process (same tool set, including `run_shell`, `read_file`, `write_file`, `edit_file`), all guarded by the rule engine. A max-step limit (default 25) applies.
 - The exact CLI flags and JSON schemas must be checked against the installed CLI versions in plan step 1. They are recorded as fixtures for the parser tests.
 
 **glide-mcp** (`glide-mcp`)
@@ -110,7 +118,7 @@ Tools exposed to every backend:
 | `do_actions([...])` | Several input actions in one call |
 | `list_windows`, `focus_window(id)` | Via the GNOME extension |
 | `open(target)` | App name, URL or file path (`gtk-launch` / `xdg-open`) |
-| `run_shell(cmd)` | Only for Gemini and ApiLoop. Guarded |
+| `run_shell(cmd)`, `read_file`, `write_file`, `edit_file` | Only for Gemini and ApiLoop. Guarded |
 | `approve(tool, input)` | Claude Code permission-prompt target. Returns allow/deny |
 | `confirm(question)` | The agent asks the user anything it can't undo. Returns yes/no |
 | `say(text)` | Short spoken status for long tasks |
@@ -134,14 +142,24 @@ Linux implementation:
 - One combined **RemoteDesktop + ScreenCast** portal session (via `ashpd`) with `persist_mode=2`. The restore token is stored in `~/.local/share/glide/portal.token`, so the user approves once. PipeWire stream with cursor metadata. Frames are pulled on demand.
 - Input goes through RemoteDesktop `NotifyPointerMotionAbsolute` and keyboard keysym calls on the stream. Fallback: `ydotool`, which needs a one-time udev rule set up by the setup wizard.
 - AT-SPI through the `atspi` crate. Setup sets `org.gnome.desktop.interface toolkit-accessibility true`. Known limit: Chromium and Electron apps need `--force-renderer-accessibility`.
-- Windows through the bundled GNOME Shell extension, which exposes D-Bus `org.glide.Windows`: List, Focus, Move.
-- Takeover detection: if the cursor position in PipeWire cursor metadata differs from the last position Glide set by more than a few px, `Acting` pauses and the agent asks the user.
+- Windows through the bundled GNOME Shell extension, which exposes D-Bus `org.glide.Windows`: List, Focus, and PlacePill. PlacePill keeps Glide's pill window above other windows at bottom-centre, since Wayland doesn't let apps do this themselves.
+- The PipeWire stream is opened lazily on the first screen tool call and **kept running for the rest of the turn**; it closes when the orchestrator returns to Idle. Screenshots take the latest frame.
+- Takeover detection (while the stream is running): if the cursor position in PipeWire cursor metadata differs from the last position Glide set by more than 8 px, `Acting` pauses and the agent asks the user.
 
 **tts** (`glide-voice`)
 - The sentence splitter takes `TextDelta`s and emits complete sentences on `.`, `?`, `!`, newline, or after 200 chars at a comma. It skips code blocks and long paths. Code isn't spoken aloud; the pill shows it.
-- Native Edge TTS websocket client in Rust (`msedge-tts` crate or an equivalent). Fallback: the configured `edge-tts` binary (`<another project's venv>`).
+- Native Edge TTS websocket client in Rust (`msedge-tts` crate or an equivalent). Fallback: the `edge-tts` binary at `edge_tts_bin` if that's set, otherwise `edge-tts` on `PATH`. The first-run wizard searches common venv locations and fills in `edge_tts_bin` (on this machine: `~/VideoEditing/reels/systemDesign/.venv-tts/bin/edge-tts`).
 - Pipelined: sentence N+1 is synthesized while N plays (`rodio`). Interruptible.
 - `tts = false` disables speech, and the pill still shows the text.
+
+**Where approval happens (one rule, every backend)**
+1. **Glide MCP tools** (`mcp__glide__*`) are **pre-allowed in every CLI**, so the CLI never prompts for them. The rule engine runs **inside glide-mcp** on every call, so each action is checked exactly once.
+2. **A CLI's own native tools** are checked by the rule engine through that CLI's approval hook:
+   - Claude Code: `--allowedTools "mcp__glide__*,Read,Glob,Grep,WebSearch,WebFetch"`. Every other native tool (Bash, Write, Edit, …) goes to `--permission-prompt-tool mcp__glide__approve`, which runs the rule engine.
+   - Codex: app-server approval requests (exec and patch) are sent to the rule engine.
+   - Gemini (no headless approval hook): native shell, write-file and edit tools are **excluded** through Gemini's tool-exclusion settings. Read, search, glob and web tools are allowed. Glide's MCP server is marked trusted, and Gemini uses Glide's guarded `run_shell`, `write_file` and `edit_file` tools instead.
+   - ApiLoop: it only has Glide tools, so rule 1 covers it.
+3. **Before step 3 exists** (build steps 1–2), Claude Code runs with only the read-only allow list above and **no** permission-prompt tool. Any other tool call is denied by the CLI, and the agent says it can't do that yet.
 
 **rule engine** (`glide-core`)
 - Input: `(tool, input)`. Output: `Allow | Ask(reason) | Deny(reason)`.
@@ -152,7 +170,7 @@ Linux implementation:
 - Every decision and action is appended to `~/.local/share/glide/actions.log`.
 
 **UI** (`app/`)
-- **Pill:** a small rounded window near the bottom-centre showing the state icon, live transcript, current activity ("Running: ls ~/Downloads"), a ✕ button, and Yes/No buttons when confirming. It fades 3 s after Idle. Uses the always-on-top hint where GNOME allows it.
+- **Pill:** a small rounded window near the bottom-centre showing the state icon, live transcript, current activity ("Running: ls ~/Downloads"), a ✕ button, and Yes/No buttons when confirming. It fades 3 s after Idle. The GNOME extension handles positioning and keeping it on top. Without the extension, it's a normal window wherever GNOME places it.
 - **Tray:** backend switcher, mute TTS, open settings, quit.
 - **Settings:** backend and model, API base URL and key (stored in the keyring), hotkeys, wake words and sensitivity, TTS voice and rate, rules editor, a "run setup" button.
 - **First-run wizard:** checks which CLIs are installed and logged in, downloads models, enables accessibility, requests portal access, installs the GNOME extension, sets up the optional ydotool udev rule, and runs a test phrase.
@@ -222,10 +240,10 @@ Latency target from end of speech to first action or spoken word: **under 1 s of
 
 ## 8. Build order (each step delivers something usable)
 
-1. Workspace + `glide say` CLI → Claude Code backend (stream-json) → streamed Edge TTS.
-2. Voice input: cpal + VAD + Parakeet + hotkey (portal / GNOME keybinding fallback).
-3. Safety: glide-mcp with `approve`/`confirm`, rule engine, voice/click confirmation, stop and cancel, action log.
-4. Tauri 2 app: pill, tray, settings, first-run wizard.
+1. Workspace + `glide-core::Runtime` + `glide daemon` / `glide say` → Claude Code backend (stream-json, read-only allow list) → streamed Edge TTS. Output appears in the terminal.
+2. Voice input: cpal + VAD + Parakeet + hotkey (portal / GNOME keybinding fallback running `glide toggle`).
+3. Safety: glide-mcp with `approve`/`confirm`, rule engine, **voice-only** confirmation (the prompt is also printed in the daemon log), stop and cancel, action log. Claude Code gets its full tool set from here on.
+4. Tauri 2 app embedding the Runtime: pill (adds click confirmation), tray, settings, first-run wizard.
 5. Backends: Codex app-server, Gemini, ApiLoop (OpenAI-compatible + Anthropic, which covers Ollama/LM Studio).
 6. Screen control: portals, PipeWire, input, AT-SPI, GNOME extension, takeover detection.
 7. User-defined wake words through sherpa-onnx KWS.
@@ -239,3 +257,8 @@ Later, as separate specs: macOS platform impl; Android (Tauri 2 mobile, Moonshin
 - RemoteDesktop portal behaviour differs across GNOME versions; `ydotool` is the fallback.
 - AT-SPI coverage is weak in Electron and Chromium apps; screenshots are the fallback.
 - Parakeet int8 CPU latency on this specific CPU needs measuring in step 2; Moonshine base is the emergency fallback.
+- GNOME Wayland doesn't let apps set always-on-top or their own window position, so the pill depends on the GNOME extension for both.
+
+## 10. Planning note
+
+This spec covers 7 build steps. Write **one implementation plan per step** (step 1 first), each ending in a working, testable result.
