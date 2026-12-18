@@ -6,7 +6,7 @@ pub mod splitter;
 pub mod stt;
 pub mod tts;
 
-pub use listen::{record_utterance, EndReason, Endpointer, ListenConfig, Utterance};
+pub use listen::{record_utterance, utterance_from_samples, EndReason, Endpointer, ListenConfig, Utterance};
 pub use splitter::{clean_for_speech, SentenceSplitter};
 pub use stt::Stt;
-pub use tts::{Tts, TtsConfig};
+pub use tts::{Chime, Tts, TtsConfig};

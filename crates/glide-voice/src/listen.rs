@@ -194,6 +194,20 @@ pub fn record_utterance(
     Ok(ep.finish(reason))
 }
 
+/// Runs 16 kHz audio (e.g. a WAV file) through the same endpointing as the
+/// microphone, as if it were spoken live. Used for testing without a mic.
+pub fn utterance_from_samples(vad_model: &Path, cfg: ListenConfig, samples: &[f32]) -> Result<Utterance> {
+    let mut ep = Endpointer::new(vad_model, cfg)?;
+    let lead = vec![0.0f32; SAMPLE_RATE as usize / 2];
+    let tail = vec![0.0f32; SAMPLE_RATE as usize * 2];
+    for chunk in lead.chunks(1_600).chain(samples.chunks(1_600)).chain(tail.chunks(1_600)) {
+        if let Some(r) = ep.feed(chunk) {
+            return Ok(ep.finish(r));
+        }
+    }
+    Ok(ep.finish(EndReason::Silence))
+}
+
 fn downmix(data: &[f32], channels: usize) -> Vec<f32> {
     if channels <= 1 {
         return data.to_vec();

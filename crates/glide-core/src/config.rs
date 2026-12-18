@@ -46,6 +46,15 @@ impl Default for ClaudeSection {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct VoiceConfig {
+    /// Listen hotkey (GNOME accelerator syntax).
+    pub hotkey: String,
+    /// Stop hotkey.
+    pub stop_hotkey: String,
+    /// Speech model folder name inside the models directory.
+    pub stt_model: String,
+    pub stt_threads: i32,
+    /// Silence that ends an utterance.
+    pub end_silence_ms: u32,
     pub tts: bool,
     pub tts_voice: String,
     pub tts_rate: String,
@@ -56,6 +65,11 @@ pub struct VoiceConfig {
 impl Default for VoiceConfig {
     fn default() -> Self {
         Self {
+            hotkey: "<Super>g".into(),
+            stop_hotkey: "<Shift><Super>g".into(),
+            stt_model: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8".into(),
+            stt_threads: 4,
+            end_silence_ms: 700,
             tts: true,
             tts_voice: "en-IN-NeerjaNeural".into(),
             tts_rate: "+10%".into(),
@@ -89,6 +103,10 @@ impl Config {
 
     pub fn default_toml() -> String {
         toml::to_string_pretty(&Config::default()).expect("default config serializes")
+    }
+
+    pub fn stt_model_dir(&self) -> PathBuf {
+        crate::paths::models_dir().join(&self.voice.stt_model)
     }
 
     pub fn tts_python(&self) -> PathBuf {

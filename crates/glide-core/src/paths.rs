@@ -14,6 +14,14 @@ pub fn data_dir() -> PathBuf {
     dirs::data_dir().unwrap_or_else(|| home().join(".local/share")).join("glide")
 }
 
+pub fn models_dir() -> PathBuf {
+    data_dir().join("models")
+}
+
+pub fn vad_model() -> PathBuf {
+    models_dir().join("silero_vad.onnx")
+}
+
 pub fn tts_venv() -> PathBuf {
     data_dir().join("tts-venv")
 }

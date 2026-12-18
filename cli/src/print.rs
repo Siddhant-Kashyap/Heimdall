@@ -32,6 +32,19 @@ impl Printer {
                 }
                 let _ = writeln!(out);
             }
+            UiEvent::Listening { active: true } => {
+                self.end_line(&mut out);
+                let _ = writeln!(out, "\x1b[36m🎙  listening…\x1b[0m");
+            }
+            UiEvent::Listening { active: false } => {}
+            UiEvent::Heard { stt_ms, .. } => {
+                self.end_line(&mut out);
+                let _ = writeln!(out, "\x1b[2m   (understood in {stt_ms} ms)\x1b[0m");
+            }
+            UiEvent::Notice { text } => {
+                self.end_line(&mut out);
+                let _ = writeln!(out, "\x1b[33m  {text}\x1b[0m");
+            }
         }
         let _ = out.flush();
     }

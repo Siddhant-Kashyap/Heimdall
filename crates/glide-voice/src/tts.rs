@@ -37,6 +37,14 @@ pub enum PlayerMsg {
     Audio(u64, Vec<u8>),
     Skip(u64),
     Stop(u64),
+    Chime(Chime),
+}
+
+/// Short tones that confirm listening started / ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chime {
+    Listen,
+    Heard,
 }
 
 /// Handle to the speech pipeline. Cheap to clone.
@@ -118,6 +126,13 @@ impl Tts {
         let Some(i) = &self.inner else { return };
         let floor = i.next_id.load(Ordering::SeqCst);
         let _ = i.player_tx.send(PlayerMsg::Stop(floor));
+    }
+
+    /// Play a short tone now (does not wait for queued speech).
+    pub fn chime(&self, chime: Chime) {
+        if let Some(i) = &self.inner {
+            let _ = i.player_tx.send(PlayerMsg::Chime(chime));
+        }
     }
 
     pub fn is_speaking(&self) -> bool {
@@ -222,7 +237,7 @@ async fn supervisor(
 ) {
     let mut failures = 0u32;
     let mut outstanding: BTreeSet<u64> = BTreeSet::new();
-    'outer: while failures < MAX_WORKER_FAILURES {
+    while failures < MAX_WORKER_FAILURES {
         let mut w = match spawn_worker(&cfg).await {
             Ok(w) => w,
             Err(e) => {
@@ -235,7 +250,7 @@ async fn supervisor(
         loop {
             tokio::select! {
                 req = req_rx.recv() => match req {
-                    None => break 'outer,
+                    None => return, // Tts handle dropped: shutting down
                     Some((id, mut line)) => {
                         outstanding.insert(id);
                         line.push('\n');
@@ -246,7 +261,7 @@ async fn supervisor(
                 },
                 frame = w.frames.recv() => match frame {
                     Some(msg) => {
-                        let id = match &msg { PlayerMsg::Audio(id, _) | PlayerMsg::Skip(id) | PlayerMsg::Stop(id) => *id };
+                        let id = match &msg { PlayerMsg::Audio(id, _) | PlayerMsg::Skip(id) | PlayerMsg::Stop(id) => *id, PlayerMsg::Chime(_) => continue };
                         if matches!(msg, PlayerMsg::Audio(..)) { failures = 0; }
                         outstanding.remove(&id);
                         let _ = player.send(msg);
@@ -300,6 +315,21 @@ fn player_thread(rx: stdmpsc::Receiver<PlayerMsg>, progress: watch::Sender<(u64,
                 }
                 pending.retain(|k, _| *k >= floor);
                 next_play = next_play.max(floor);
+            }
+            Ok(PlayerMsg::Chime(c)) => {
+                if let Some(s) = &sink {
+                    use rodio::Source;
+                    let (freq, ms) = match c {
+                        Chime::Listen => (880.0, 90),
+                        Chime::Heard => (587.0, 70),
+                    };
+                    s.append(
+                        rodio::source::SineWave::new(freq)
+                            .take_duration(Duration::from_millis(ms))
+                            .fade_in(Duration::from_millis(10))
+                            .amplify(0.12),
+                    );
+                }
             }
             Ok(_) => {} // late audio for a stopped sentence
             Err(stdmpsc::RecvTimeoutError::Timeout) => {}

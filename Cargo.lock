@@ -669,6 +669,7 @@ dependencies = [
  "glide-core",
  "serde",
  "serde_json",
+ "sherpa-onnx",
  "tokio",
  "tracing",
  "tracing-subscriber",

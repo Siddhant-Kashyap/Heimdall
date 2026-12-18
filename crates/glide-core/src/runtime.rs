@@ -20,6 +20,12 @@ pub enum UiEvent {
     Activity { turn: u64, text: String },
     /// outcome: "done" | "cancelled" | "error: …"
     TurnEnded { turn: u64, outcome: String },
+    /// The microphone opened (true) or closed (false).
+    Listening { active: bool },
+    /// What the user said, and how long transcription took.
+    Heard { text: String, stt_ms: u64 },
+    /// A short message for the user (e.g. "Didn't catch that.").
+    Notice { text: String },
 }
 
 impl UiEvent {
@@ -29,6 +35,7 @@ impl UiEvent {
             | UiEvent::AssistantDelta { turn, .. }
             | UiEvent::Activity { turn, .. }
             | UiEvent::TurnEnded { turn, .. } => *turn,
+            UiEvent::Listening { .. } | UiEvent::Heard { .. } | UiEvent::Notice { .. } => 0,
         }
     }
 }
@@ -47,11 +54,27 @@ pub struct Runtime {
     tts: Tts,
     next_turn: AtomicU64,
     backend_name: &'static str,
+    voice: Option<Arc<crate::voice_in::VoiceIn>>,
 }
 
 impl Runtime {
     /// Starts the turn loop and warms the backend. Call inside a tokio runtime.
     pub fn start(backend: Box<dyn Backend>, tts: Tts) -> Arc<Runtime> {
+        Self::start_with_voice(backend, tts, None)
+    }
+
+    /// Like [`Runtime::start`], with microphone input. The speech model loads in the background.
+    pub fn start_with_voice(
+        backend: Box<dyn Backend>,
+        tts: Tts,
+        voice: Option<crate::voice_in::VoiceSetup>,
+    ) -> Arc<Runtime> {
+        let voice = voice.map(crate::voice_in::VoiceIn::new);
+        if let Some(v) = voice.clone() {
+            tokio::spawn(async move {
+                let _ = v.stt().await;
+            });
+        }
         let (queue, rx) = mpsc::unbounded_channel();
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let active = Arc::new(Mutex::new(Vec::new()));
@@ -62,6 +85,7 @@ impl Runtime {
             tts: tts.clone(),
             next_turn: AtomicU64::new(1),
             backend_name: backend.name(),
+            voice,
         });
         tokio::spawn(turn_loop(backend, rx, events, active, tts));
         rt
@@ -100,6 +124,22 @@ impl Runtime {
 
     pub async fn wait_speech_idle(&self) {
         self.tts.wait_idle().await;
+    }
+
+    pub(crate) fn voice_in(&self) -> Option<Arc<crate::voice_in::VoiceIn>> {
+        self.voice.clone()
+    }
+
+    pub(crate) fn tts(&self) -> &Tts {
+        &self.tts
+    }
+
+    pub(crate) fn emit(&self, ev: UiEvent) {
+        let _ = self.events.send(ev);
+    }
+
+    pub(crate) fn notice(&self, text: &str) {
+        self.emit(UiEvent::Notice { text: text.to_string() });
     }
 
     fn finish(&self, turn: u64, outcome: String) {

@@ -4,17 +4,20 @@ pub mod config;
 pub mod paths;
 pub mod prompt;
 pub mod runtime;
+pub mod voice_in;
 
 use std::sync::Arc;
 
 use glide_backends::{ClaudeCode, ClaudeConfig};
-use glide_voice::{Tts, TtsConfig};
+use glide_voice::{ListenConfig, Tts, TtsConfig};
 
 pub use config::Config;
 pub use runtime::{Runtime, UiEvent};
+pub use voice_in::{is_stop_phrase, VoiceSetup};
 
-/// Builds a runtime from the user's config. `voice = false` forces text-only.
-pub fn build_runtime(cfg: &Config, voice: bool) -> anyhow::Result<Arc<Runtime>> {
+/// Builds a runtime from the user's config.
+/// `speak`: reply out loud. `listen`: enable the microphone (hotkey / `toggle`).
+pub fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::Result<Arc<Runtime>> {
     let backend: Box<dyn glide_backends::Backend> = match cfg.backend.active.as_str() {
         "claude" => Box::new(ClaudeCode::new(ClaudeConfig {
             bin: cfg.backend.claude.bin.clone(),
@@ -32,7 +35,13 @@ pub fn build_runtime(cfg: &Config, voice: bool) -> anyhow::Result<Arc<Runtime>> 
         worker_path: paths::data_dir().join("tts_worker.py"),
         voice: cfg.voice.tts_voice.clone(),
         rate: cfg.voice.tts_rate.clone(),
-        enabled: voice && cfg.voice.tts,
+        enabled: speak && cfg.voice.tts,
     });
-    Ok(Runtime::start(backend, tts))
+    let voice = listen.then(|| VoiceSetup {
+        stt_dir: cfg.stt_model_dir(),
+        stt_threads: cfg.voice.stt_threads,
+        vad_model: paths::vad_model(),
+        listen: ListenConfig { end_silence_ms: cfg.voice.end_silence_ms, ..ListenConfig::default() },
+    });
+    Ok(Runtime::start_with_voice(backend, tts, voice))
 }

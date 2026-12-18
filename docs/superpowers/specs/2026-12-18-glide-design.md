@@ -194,9 +194,9 @@ model = "qwen3:8b"
 api_key_env = "GLIDE_API_KEY" # or keyring
 [voice]
 stt_model = "parakeet-tdt-0.6b-v2-int8"
-end_silence_ms = 400
-hotkey = "<Super>space"
-stop_hotkey = "<Super>Escape"
+end_silence_ms = 700        # 400–600 cut natural mid-sentence pauses in testing
+hotkey = "<Super>g"            # <Super>space is GNOME's input-source switch
+stop_hotkey = "<Shift><Super>g"  # <Super>Escape is mutter's restore-shortcuts
 wake_words = []              # empty = off
 wake_sensitivity = 0.5
 tts = true
@@ -262,3 +262,12 @@ Later, as separate specs: macOS platform impl; Android (Tauri 2 mobile, Moonshin
 ## 10. Planning note
 
 This spec covers 7 build steps. Write **one implementation plan per step** (step 1 first), each ending in a working, testable result.
+
+## 11. Build notes (decisions made while implementing)
+
+- **Hotkeys:** defaults are `<Super>g` (talk) and `<Shift><Super>g` (stop), because `<Super>space` and `<Super>Escape` are taken by GNOME on this machine. Installed as GNOME custom shortcuts by `glide hotkeys`; the GlobalShortcuts portal is deferred.
+- **End of speech:** 700 ms of silence (measured: 400–600 ms split sentences at natural pauses; 700 ms ends ~0.47 s after the last word).
+- **Claude Code:** `--bare` can't use subscription login; `--setting-sources project --strict-mcp-config` is used instead. Read-only commands such as `ls` and `find` run in step 1–2 mode because Claude Code treats them as safe.
+- **TTS:** persistent Python `edge_tts` worker in a Glide-managed `uv` venv (see §3.2 tts).
+- **Testing without a mic:** `glide listen --wav file.wav` runs a recording through the same VAD → STT → agent path.
+- **Measured on this laptop (i5 CometLake, CPU only):** Parakeet transcribes 7.4 s of audio in 1.1 s (a short command in ~0.27 s); model load 3.4 s once at startup; warm Claude follow-up turn TTFT ≈ 0.9 s; stop silences speech in ~0.1 s.

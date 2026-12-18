@@ -1,5 +1,7 @@
+mod hotkeys;
 mod ipc;
 mod print;
+mod setup;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -34,6 +36,19 @@ enum Cmd {
         #[arg(required = true, trailing_var_arg = true)]
         text: Vec<String>,
     },
+    /// Start listening (or finish listening early). Bind this to a hotkey.
+    Toggle,
+    /// Listen once from the microphone and act on it (without the daemon).
+    Listen {
+        /// Use a 16 kHz mono WAV file instead of the microphone (for testing).
+        #[arg(long)]
+        wav: Option<std::path::PathBuf>,
+    },
+    /// Install (or remove) the GNOME keyboard shortcuts for toggle and stop.
+    Hotkeys {
+        #[arg(long)]
+        remove: bool,
+    },
     /// Stop what Glide is doing and saying.
     Stop,
     /// Show whether Glide is running and busy.
@@ -57,9 +72,12 @@ async fn main() -> Result<()> {
     match cli.cmd {
         Cmd::Daemon => daemon().await,
         Cmd::Say { no_voice, text } => say(text.join(" "), !no_voice).await,
+        Cmd::Toggle => simple(Request::Toggle).await,
+        Cmd::Listen { wav } => listen(wav).await,
+        Cmd::Hotkeys { remove } => hotkeys::run(remove).await,
         Cmd::Stop => simple(Request::Stop).await,
         Cmd::Status => simple(Request::Status).await,
-        Cmd::Setup => setup().await,
+        Cmd::Setup => setup::run().await,
     }
 }
 
@@ -74,7 +92,7 @@ async fn daemon() -> Result<()> {
     let listener = UnixListener::bind(&sock).with_context(|| format!("binding {}", sock.display()))?;
     set_private(&sock);
     let cfg = Config::load()?;
-    let rt = build_runtime(&cfg, true)?;
+    let rt = build_runtime(&cfg, true, true)?;
     eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), sock.display());
 
     // Show activity in the daemon's own terminal too.
@@ -137,8 +155,16 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
             write_json(&mut w, &Reply::Ok).await?;
         }
         Request::Status => {
-            let reply = Reply::Status { busy: rt.is_busy(), backend: rt.backend_name().into() };
+            let reply = Reply::Status {
+                busy: rt.is_busy(),
+                listening: rt.is_listening(),
+                backend: rt.backend_name().into(),
+            };
             write_json(&mut w, &reply).await?;
+        }
+        Request::Toggle => {
+            rt.toggle();
+            write_json(&mut w, &Reply::Ok).await?;
         }
     }
     Ok(())
@@ -167,7 +193,7 @@ async fn say(text: String, voice: bool) -> Result<()> {
         return say_via_daemon(stream, text).await;
     }
     let cfg = Config::load()?;
-    let rt = build_runtime(&cfg, voice)?;
+    let rt = build_runtime(&cfg, voice, false)?;
     let mut rx = rt.subscribe();
     let turn = rt.submit(text);
     let mut p = Printer::default();
@@ -227,61 +253,70 @@ async fn simple(req: Request) -> Result<()> {
         return Ok(());
     };
     match send_simple(stream, &req).await? {
-        Some(Reply::Status { busy, backend }) => {
-            println!("glide daemon running · backend: {backend} · {}", if busy { "busy" } else { "idle" })
+        Some(Reply::Status { busy, listening, backend }) => {
+            let state = if listening { "listening" } else if busy { "busy" } else { "idle" };
+            println!("glide daemon running · backend: {backend} · {state}")
         }
-        Some(Reply::Ok) => println!("stopped"),
+        Some(Reply::Ok) => {
+            if matches!(req, Request::Stop) {
+                println!("stopped")
+            }
+        }
         None => println!("no reply from daemon"),
     }
     Ok(())
 }
 
-// ---------- setup ----------
+// ---------- one-shot listen ----------
 
-async fn setup() -> Result<()> {
-    let cfg_file = paths::config_file();
-    if !cfg_file.exists() {
-        std::fs::create_dir_all(paths::config_dir())?;
-        std::fs::write(&cfg_file, Config::default_toml())?;
-        println!("✓ wrote default config to {}", cfg_file.display());
-    } else {
-        println!("✓ config at {}", cfg_file.display());
+fn read_wav16k(path: &Path) -> Result<Vec<f32>> {
+    let w = sherpa_onnx::Wave::read(&path.display().to_string())
+        .with_context(|| format!("could not read {}", path.display()))?;
+    if w.sample_rate() != 16_000 {
+        bail!("{} must be 16 kHz mono (got {} Hz)", path.display(), w.sample_rate());
     }
+    Ok(w.samples().to_vec())
+}
 
-    let venv = paths::tts_venv();
-    if which("uv").is_none() {
-        println!("✗ `uv` not found. Install it: curl -LsSf https://astral.sh/uv/install.sh | sh");
-    } else {
-        if !paths::tts_venv_python().exists() {
-            run("uv", &["venv", "-q", &venv.display().to_string()]).await?;
-        }
-        run("uv", &["pip", "install", "-q", "-p", &venv.display().to_string(), "edge-tts"]).await?;
-        println!("✓ speech engine ready in {}", venv.display());
+async fn listen(wav: Option<std::path::PathBuf>) -> Result<()> {
+    if wav.is_none() && connect().await.is_some() {
+        return simple(Request::Toggle).await;
     }
-
+    let samples = match &wav {
+        Some(path) => Some(read_wav16k(path)?),
+        None => None,
+    };
     let cfg = Config::load()?;
-    match tokio::process::Command::new(&cfg.backend.claude.bin).arg("--version").output().await {
-        Ok(o) if o.status.success() => {
-            println!("✓ Claude Code {}", String::from_utf8_lossy(&o.stdout).trim())
-        }
-        _ => println!("✗ Claude Code not found. Install it, then run `claude` once to log in."),
+    let rt = build_runtime(&cfg, true, true)?;
+    let mut rx = rt.subscribe();
+    let mut p = Printer::default();
+    eprintln!("loading speech model…");
+    match samples {
+        Some(s) => rt.hear(s),
+        None => rt.toggle(),
     }
-    println!("\nTry:  glide say \"what time is it?\"");
-    Ok(())
-}
-
-fn which(bin: &str) -> Option<std::path::PathBuf> {
-    std::env::var_os("PATH")?
-        .to_str()?
-        .split(':')
-        .map(|d| Path::new(d).join(bin))
-        .find(|p| p.is_file())
-}
-
-async fn run(bin: &str, args: &[&str]) -> Result<()> {
-    let st = tokio::process::Command::new(bin).args(args).status().await?;
-    if !st.success() {
-        bail!("`{bin} {}` failed", args.join(" "));
+    let mut turn = None;
+    loop {
+        tokio::select! {
+            ev = rx.recv() => match ev {
+                Ok(ev) => {
+                    p.print(&ev);
+                    match &ev {
+                        UiEvent::TurnStarted { turn: t, .. } => turn = Some(*t),
+                        UiEvent::TurnEnded { turn: t, .. } if Some(*t) == turn => break,
+                        UiEvent::Notice { .. } if turn.is_none() => break,
+                        _ => {}
+                    }
+                }
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => break,
+            },
+            _ = tokio::signal::ctrl_c() => { rt.stop(); return Ok(()); }
+        }
+    }
+    tokio::select! {
+        _ = tokio::time::timeout(Duration::from_secs(60), rt.wait_speech_idle()) => {}
+        _ = tokio::signal::ctrl_c() => rt.stop(),
     }
     Ok(())
 }

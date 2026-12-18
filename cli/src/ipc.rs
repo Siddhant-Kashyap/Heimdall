@@ -9,13 +9,14 @@ pub enum Request {
     Say { text: String },
     Stop,
     Status,
+    Toggle,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
     Ok,
-    Status { busy: bool, backend: String },
+    Status { busy: bool, listening: bool, backend: String },
 }
 
 #[cfg(test)]
@@ -28,7 +29,8 @@ mod tests {
         assert_eq!(r, Request::Say { text: "hi".into() });
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"stop"}"#).unwrap(), Request::Stop);
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"status"}"#).unwrap(), Request::Status);
-        let s = serde_json::to_string(&Reply::Status { busy: false, backend: "claude".into() }).unwrap();
-        assert_eq!(s, r#"{"type":"status","busy":false,"backend":"claude"}"#);
+        assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"toggle"}"#).unwrap(), Request::Toggle);
+        let s = serde_json::to_string(&Reply::Status { busy: false, listening: true, backend: "claude".into() }).unwrap();
+        assert_eq!(s, r#"{"type":"status","busy":false,"listening":true,"backend":"claude"}"#);
     }
 }
