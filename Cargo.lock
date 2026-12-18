@@ -855,6 +855,7 @@ dependencies = [
  "clap",
  "glide-backends",
  "glide-core",
+ "glide-voice",
  "serde",
  "serde_json",
  "sherpa-onnx",

@@ -6,6 +6,7 @@ pub mod paths;
 pub mod prompt;
 pub mod runtime;
 pub mod voice_in;
+pub mod wake;
 
 use std::sync::Arc;
 

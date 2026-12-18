@@ -122,6 +122,71 @@ impl Endpointer {
     }
 }
 
+/// The default microphone, delivering 16 kHz mono chunks. Closed on drop.
+pub struct Mic {
+    _stream: cpal::Stream,
+    rx: mpsc::Receiver<Vec<f32>>,
+    resampler: Option<LinearResampler>,
+}
+
+pub enum MicRead {
+    Audio(Vec<f32>),
+    Timeout,
+    Closed,
+}
+
+impl Mic {
+    pub fn open() -> Result<Mic> {
+        let host = cpal::default_host();
+        let device = host.default_input_device().context("no microphone found")?;
+        let supported = device.default_input_config().context("microphone has no usable format")?;
+        let channels = supported.channels() as usize;
+        let in_rate = supported.sample_rate().0 as i32;
+        let (tx, rx) = mpsc::channel::<Vec<f32>>();
+        let err_fn = |e| tracing::warn!("microphone error: {e}");
+        let config: cpal::StreamConfig = supported.clone().into();
+        let stream = match supported.sample_format() {
+            cpal::SampleFormat::F32 => device.build_input_stream(
+                &config,
+                move |data: &[f32], _: &_| {
+                    let _ = tx.send(downmix(data, channels));
+                },
+                err_fn,
+                None,
+            ),
+            cpal::SampleFormat::I16 => device.build_input_stream(
+                &config,
+                move |data: &[i16], _: &_| {
+                    let f: Vec<f32> = data.iter().map(|s| *s as f32 / 32768.0).collect();
+                    let _ = tx.send(downmix(&f, channels));
+                },
+                err_fn,
+                None,
+            ),
+            other => return Err(anyhow!("unsupported microphone sample format {other:?}")),
+        }
+        .context("could not open the microphone")?;
+        stream.play().context("could not start the microphone")?;
+        let resampler = if in_rate != SAMPLE_RATE {
+            Some(LinearResampler::create(in_rate, SAMPLE_RATE).context("resampler")?)
+        } else {
+            None
+        };
+        Ok(Mic { _stream: stream, rx, resampler })
+    }
+
+    pub fn read(&self, timeout: Duration) -> MicRead {
+        match self.rx.recv_timeout(timeout) {
+            Ok(c) => MicRead::Audio(match &self.resampler {
+                Some(r) => r.resample(&c, false),
+                None => c,
+            }),
+            Err(mpsc::RecvTimeoutError::Timeout) => MicRead::Timeout,
+            Err(mpsc::RecvTimeoutError::Disconnected) => MicRead::Closed,
+        }
+    }
+}
+
 /// Opens the default microphone and records one utterance. Blocking.
 /// `stop` ends recording early (keeps what was said). `on_speech` fires once when speech starts.
 pub fn record_utterance(
@@ -131,55 +196,16 @@ pub fn record_utterance(
     mut on_speech: impl FnMut(),
 ) -> Result<Utterance> {
     let mut ep = Endpointer::new(vad_model, cfg)?;
-    let host = cpal::default_host();
-    let device = host.default_input_device().context("no microphone found")?;
-    let supported = device.default_input_config().context("microphone has no usable format")?;
-    let channels = supported.channels() as usize;
-    let in_rate = supported.sample_rate().0 as i32;
-    let (tx, rx) = mpsc::channel::<Vec<f32>>();
-    let err_fn = |e| tracing::warn!("microphone error: {e}");
-    let config: cpal::StreamConfig = supported.clone().into();
-    let stream = match supported.sample_format() {
-        cpal::SampleFormat::F32 => device.build_input_stream(
-            &config,
-            move |data: &[f32], _: &_| {
-                let _ = tx.send(downmix(data, channels));
-            },
-            err_fn,
-            None,
-        ),
-        cpal::SampleFormat::I16 => device.build_input_stream(
-            &config,
-            move |data: &[i16], _: &_| {
-                let f: Vec<f32> = data.iter().map(|s| *s as f32 / 32768.0).collect();
-                let _ = tx.send(downmix(&f, channels));
-            },
-            err_fn,
-            None,
-        ),
-        other => return Err(anyhow!("unsupported microphone sample format {other:?}")),
-    }
-    .context("could not open the microphone")?;
-    stream.play().context("could not start the microphone")?;
-
-    let resampler = if in_rate != SAMPLE_RATE {
-        Some(LinearResampler::create(in_rate, SAMPLE_RATE).context("resampler")?)
-    } else {
-        None
-    };
+    let mic = Mic::open()?;
     let mut announced = false;
     let reason = loop {
         if stop.load(Ordering::SeqCst) {
             break EndReason::Stopped;
         }
-        let chunk = match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(c) => c,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break EndReason::Stopped,
-        };
-        let chunk = match &resampler {
-            Some(r) => r.resample(&chunk, false),
-            None => chunk,
+        let chunk = match mic.read(Duration::from_millis(100)) {
+            MicRead::Audio(c) => c,
+            MicRead::Timeout => continue,
+            MicRead::Closed => break EndReason::Stopped,
         };
         let end = ep.feed(&chunk);
         if !announced && ep.heard_speech() {
@@ -190,7 +216,7 @@ pub fn record_utterance(
             break r;
         }
     };
-    drop(stream);
+    drop(mic);
     Ok(ep.finish(reason))
 }
 

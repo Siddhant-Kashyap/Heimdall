@@ -63,6 +63,12 @@ enum Cmd {
     Status,
     /// Install the speech engine and write a default config.
     Setup,
+    /// Set wake phrases (e.g. `glide wake "hey glide"`), or `glide wake --off`.
+    Wake {
+        phrases: Vec<String>,
+        #[arg(long)]
+        off: bool,
+    },
     /// Choose the agent: claude, codex, or api (local model / API endpoint).
     Use {
         #[arg(value_parser = ["claude", "codex", "api"])]
@@ -104,6 +110,27 @@ async fn main() -> Result<()> {
         Cmd::Stop => simple(Request::Stop).await,
         Cmd::Status => simple(Request::Status).await,
         Cmd::Setup => setup::run().await,
+        Cmd::Wake { phrases, off } => {
+            let mut cfg = Config::load()?;
+            if off {
+                cfg.voice.wake_words.clear();
+                cfg.save()?;
+                println!("✓ wake word off. Restart `glide daemon` to apply.");
+            } else if phrases.is_empty() {
+                match cfg.voice.wake_words.is_empty() {
+                    true => println!("wake word is off. Set one: glide wake \"hey glide\""),
+                    false => println!("wake words: {}", cfg.voice.wake_words.join(", ")),
+                }
+            } else {
+                // Validate against the model before saving.
+                glide_voice::WakeWords::load(&cfg.wake_model_dir(), &phrases, cfg.voice.wake_sensitivity)
+                    .context("that phrase can't be used (run `glide setup` first if the model is missing)")?;
+                cfg.voice.wake_words = phrases;
+                cfg.save()?;
+                println!("✓ wake words: {}. Restart `glide daemon` to apply.", cfg.voice.wake_words.join(", "));
+            }
+            Ok(())
+        }
         Cmd::Use { backend, url, model, key_env, kind } => {
             let mut cfg = Config::load()?;
             cfg.backend.active = backend.clone();
@@ -131,6 +158,25 @@ async fn daemon() -> Result<()> {
     let cfg = Config::load()?;
     let rt = build_runtime(&cfg, true, true).await?;
     eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), sock.display());
+    let _wake = if cfg.voice.wake_words.is_empty() {
+        None
+    } else {
+        let setup = glide_core::wake::WakeSetup {
+            model_dir: cfg.wake_model_dir(),
+            phrases: cfg.voice.wake_words.clone(),
+            sensitivity: cfg.voice.wake_sensitivity,
+        };
+        match glide_core::wake::start(setup, &rt) {
+            Ok(h) => {
+                eprintln!("wake word on: say \"{}\"", cfg.voice.wake_words.join("\" or \""));
+                Some(h)
+            }
+            Err(e) => {
+                eprintln!("wake word off: {e:#} (run `glide setup`)");
+                None
+            }
+        }
+    };
 
     // Show activity in the daemon's own terminal too.
     let mut log_rx = rt.subscribe();

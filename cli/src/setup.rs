@@ -52,8 +52,21 @@ pub async fn run() -> Result<()> {
         run_cmd("bash", &["-c", &script]).await?;
     }
     println!("✓ speech model ({})", cfg.voice.stt_model);
+    let wake_dir = cfg.wake_model_dir();
+    if !wake_dir.join("tokens.txt").exists() {
+        println!("… downloading wake word model (3 MB)");
+        let url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2";
+        let script = format!("set -o pipefail; curl -sSLf '{url}' | tar xj -C '{}'", models.display());
+        run_cmd("bash", &["-c", &script]).await?;
+    }
+    println!("✓ wake word model{}", if cfg.voice.wake_words.is_empty() { " (wake word off; set voice.wake_words to turn on)" } else { "" });
 
-    // Backend.
+    // Backends.
+    match tokio::process::Command::new(&cfg.backend.codex.bin).arg("--version").output().await {
+        Ok(o) if o.status.success() => println!("✓ Codex {}", String::from_utf8_lossy(&o.stdout).trim()),
+        _ => println!("· Codex not found (optional)"),
+    }
+
     match tokio::process::Command::new(&cfg.backend.claude.bin).arg("--version").output().await {
         Ok(o) if o.status.success() => {
             println!("✓ Claude Code {}", String::from_utf8_lossy(&o.stdout).trim())

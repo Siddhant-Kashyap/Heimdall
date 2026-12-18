@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 glide-core.workspace = true
+glide-voice.workspace = true
 glide-backends.workspace = true
 tokio.workspace = true
 serde.workspace = true

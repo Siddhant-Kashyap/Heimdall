@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+pub const WAKE_MODEL: &str = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01";
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -108,6 +110,11 @@ pub struct VoiceConfig {
     pub tts_rate: String,
     /// Python with `edge_tts` installed. Empty = Glide-managed venv.
     pub tts_python: String,
+    /// Wake phrases, e.g. ["hey glide"]. Empty = wake word off (the default).
+    /// Note: keeps the microphone open, which switches Bluetooth headsets to call quality.
+    pub wake_words: Vec<String>,
+    /// 0..1, higher triggers more easily (and falsely).
+    pub wake_sensitivity: f32,
 }
 
 impl Default for VoiceConfig {
@@ -122,6 +129,8 @@ impl Default for VoiceConfig {
             tts_voice: "en-IN-NeerjaNeural".into(),
             tts_rate: "+10%".into(),
             tts_python: String::new(),
+            wake_words: Vec::new(),
+            wake_sensitivity: 0.5,
         }
     }
 }
@@ -165,6 +174,10 @@ impl Config {
 
     pub fn default_toml() -> String {
         toml::to_string_pretty(&Config::default()).expect("default config serializes")
+    }
+
+    pub fn wake_model_dir(&self) -> std::path::PathBuf {
+        crate::paths::models_dir().join(WAKE_MODEL)
     }
 
     pub fn stt_model_dir(&self) -> PathBuf {

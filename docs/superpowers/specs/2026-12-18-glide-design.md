@@ -272,3 +272,10 @@ This spec covers 7 build steps. Write **one implementation plan per step** (step
 - **TTS:** persistent Python `edge_tts` worker in a Glide-managed `uv` venv (see §3.2 tts).
 - **Testing without a mic:** `glide listen --wav file.wav` runs a recording through the same VAD → STT → agent path.
 - **Measured on this laptop (i5 CometLake, CPU only):** Parakeet transcribes 7.4 s of audio in 1.1 s (a short command in ~0.27 s); model load 3.4 s once at startup; warm Claude follow-up turn TTFT ≈ 0.9 s; stop silences speech in ~0.1 s.
+
+### Build notes — steps 5 & 7 (2026-12-18)
+
+- **Codex** runs as `codex app-server` (one warm process, one thread). Approval requests (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, MCP elicitation) go to the same rule engine and log as Claude's approve tool (`glide_mcp::decide`). Commentary text is shown as activity and not spoken; only `final_answer` text is spoken. A live turn takes ~5 s; context carries across turns.
+- **API / local models** (`backend.active = "api"`): Glide's own loop speaks OpenAI-compatible SSE (Ollama, LM Studio, llama.cpp, OpenRouter, Groq, OpenAI) or Anthropic Messages. Tools: `run_shell`, `read_file`, `write_file`, all checked by the rules. Shell output goes to a temp file, not a pipe, so `setsid -f` GUI apps can't hang the turn. A cancelled or failed turn is rolled back out of the history. `glide use api --url … --model … --key-env …` switches.
+- **Gemini CLI** is deferred: it is not installed here, so there's nothing to test against.
+- **Wake words** use sherpa-onnx KWS (gigaspeech 3.3M zipformer, 3 MB). Phrases are plain text, encoded with a built-in SentencePiece unigram (Viterbi) encoder over the `bpe.model` vocabulary; this matches the model's reference encodings. "hey glide" is detected on 3 TTS voices (US, IN, GB) and not on unrelated audio. Wake is off by default (`glide wake "hey glide"` turns it on). Caveat: an always-open mic switches Bluetooth headsets to the call profile.
