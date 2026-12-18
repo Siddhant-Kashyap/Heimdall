@@ -60,7 +60,7 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let default_log = if matches!(cli.cmd, Cmd::Daemon) { "info" } else { "warn" };
+    let default_log = if matches!(cli.cmd, Cmd::Daemon) { "info,symphonia=warn,symphonia_core=warn,symphonia_bundle_mp3=warn" } else { "warn" };
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
