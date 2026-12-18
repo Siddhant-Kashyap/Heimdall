@@ -125,9 +125,11 @@ fn run(mut ep: Endpointer, setup: WakeSetup, rt: Weak<Runtime>, stop: Arc<Atomic
             let wake = |t: String| after_wake(&t, &setup.phrases, setup.sensitivity);
             let mut found = hear(opening).and_then(wake);
             if found.is_none() && utt.samples.len() <= SHORT + SAMPLE_RATE as usize / 2 && !context.is_empty() {
-                let longer = [utt.samples.as_slice(), &context].concat();
-                // What follows the phrase here is only the context.
-                found = hear(longer).and_then(wake).map(|_| String::new());
+                // What follows the phrase in the second one is only the context.
+                let quiet = vec![0.0; SAMPLE_RATE as usize / 2];
+                found = hear([&quiet[..], &utt.samples, &quiet].concat())
+                    .and_then(wake)
+                    .or_else(|| hear([&utt.samples[..], &context].concat()).and_then(wake).map(|_| String::new()));
             }
             let Some(mut rest) = found else { continue };
             if utt.samples.len() > OPENING {
@@ -155,6 +157,34 @@ fn sound(words: &[(usize, String)]) -> Vec<char> {
         };
         if out.last() != Some(&c) {
             out.push(c);
+        }
+    }
+    out
+}
+
+/// Consonants only, in classes the speech model mixes up in a lone word: "Jarvis" comes
+/// out as "John this", "John Wiss" or "Char this", all J-N-B-S here ("Travis" is T-N-B-S).
+fn skeleton(words: &[(usize, String)]) -> String {
+    let mut out = String::new();
+    for (_, w) in words {
+        let w = w.replace("th", "v").replace("ph", "v").replace("ch", "j").replace("sh", "j");
+        let c: Vec<char> = w.chars().collect();
+        for (i, ch) in c.iter().enumerate() {
+            let soft = matches!(c.get(i + 1), Some('e' | 'i' | 'y'));
+            let class = match ch {
+                'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'h' | '\'' => continue,
+                'b' | 'f' | 'v' | 'w' | 'p' => 'B',
+                'r' | 'n' | 'l' => 'N',
+                'g' if soft => 'J',
+                'c' if soft => 'S',
+                's' | 'z' | 'x' => 'S',
+                'c' | 'k' | 'q' | 'g' => 'K',
+                'd' | 't' => 'T',
+                other => other.to_ascii_uppercase(),
+            };
+            if !out.ends_with(class) {
+                out.push(class);
+            }
         }
     }
     out
@@ -199,6 +229,13 @@ pub(crate) fn after_wake(text: &str, phrases: &[String], sensitivity: f32) -> Op
             continue;
         }
         let target = sound(&pw);
+        // Only for a one-word phrase said alone, and only if it is distinctive enough.
+        if pw.len() == 1 && words.len() <= 2 {
+            let bones = skeleton(&pw);
+            if bones.len() >= 4 && skeleton(&words) == bones {
+                return Some(String::new());
+            }
+        }
         for n in 1..=(pw.len() + 1).min(words.len()) {
             let heard = &words[..n];
             // Said alone, it is almost certainly meant for Glide: allow more slack. But
@@ -251,11 +288,12 @@ mod tests {
     fn one_word_phrase() {
         let p = ["jarvis".to_string()];
         let after = |t: &str| after_wake(t, &p, 0.5);
-        for t in ["Jarvis", "Jarvis?", "Jervis.", "Jarvis!"] {
+        // The last ones are real mishearings of "Jarvis" from microphone tests.
+        for t in ["Jarvis", "Jarvis?", "Jervis.", "Jarvis!", "John Bis", "John Wiss.", "John this", "John Fiss", "Char this."] {
             assert_eq!(after(t).as_deref(), Some(""), "{t}");
         }
         assert_eq!(after("Jarvis, what time is it?").as_deref(), Some("what time is it?"));
-        for t in ["Travis.", "Travis is here.", "The service was great.", "Service.", "Harvest season", "Can this", "Nervous.", "Java is slow", "Just this", "Charles"] {
+        for t in ["Travis.", "Travis is here.", "The service was great.", "Service.", "Harvest season", "Can this", "Nervous.", "Java is slow", "Just this", "Charles", "Canvas", "James", "So", "John", "Join us.", "John said this was fine", "Journalist."] {
             assert_eq!(after(t), None, "{t}");
         }
     }

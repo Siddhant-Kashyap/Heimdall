@@ -64,8 +64,22 @@ fn main() {
                 let t1 = Instant::now();
                 let text = stt.transcribe(&seg.samples);
                 let c = glide_voice::read_wav(format!("{models}/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/test_wavs/0.wav").as_ref()).unwrap();
-                let ctx = stt.transcribe(&[seg.samples.as_slice(), &c[..c.len().min(24_000)]].concat());
-                print!("  with context {ctx:?} ");
+                let c = &c[..c.len().min(24_000)];
+                let x = &seg.samples;
+                let peak = x.iter().fold(1e-4f32, |p, v| p.max(v.abs()));
+                let loud: Vec<f32> = x.iter().map(|v| v * 0.6 / peak).collect();
+                let pad = vec![0.0f32; 8000];
+                let tries = [
+                    ("after", [x, c].concat()),
+                    ("loud", loud.clone()),
+                    ("loud+pad", [&pad[..], &loud, &pad].concat()),
+                    ("loud+after", [&loud[..], c].concat()),
+                    ("twice", [&loud[..], &loud].concat()),
+                ];
+                print!("{} ms peak {peak:.2} ", x.len() / 16);
+                for (n, t) in &tries {
+                    print!(" {n}={:?}", stt.transcribe(t));
+                }
                 println!("{:6.2} {text:?} ({} ms)", t.elapsed().as_secs_f32(), t1.elapsed().as_millis());
             }
         }
