@@ -140,6 +140,42 @@ impl GlideTools {
     }
 
     #[tool(
+        name = "read_screen",
+        description = "Read the focused window as text: its buttons, links, fields and text, each actionable one numbered like [7]. Faster and more exact than a screenshot; use it first, then press_element. Falls back to screenshot for apps that expose nothing."
+    )]
+    async fn read_screen(&self) -> CallToolResult {
+        match self.shell("read_screen", json!({})).await {
+            Ok(v) => done(format!(
+                "Window: {} — {}\n{}",
+                v["app"].as_str().unwrap_or("?"),
+                v["title"].as_str().unwrap_or(""),
+                v["text"].as_str().unwrap_or("")
+            )),
+            Err(e) => e,
+        }
+    }
+
+    #[tool(
+        name = "press_element",
+        description = "Press a numbered element from the last read_screen (clicks buttons and links, toggles checkboxes, focuses text fields so you can type_text). Risky ones like Send, Delete or Pay ask the user first. Press one element per call and wait for it: never send several presses at once, or they may land out of order."
+    )]
+    async fn press_element(&self, Parameters(a): Parameters<ElementArgs>) -> CallToolResult {
+        let info = match self.shell("element", json!({"id": a.id})).await {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        let name = info["name"].as_str().unwrap_or("").to_string();
+        let (ok, _) = decide(&self.rules, self.host.as_ref(), "click", &json!({"element_name": name, "role": info["role"]})).await;
+        if !ok {
+            return fail("The user declined this. Do not retry it.");
+        }
+        match self.shell("press_element", json!({"id": a.id})).await {
+            Ok(v) => done(format!("Done: {}.", v["done"].as_str().unwrap_or("pressed"))),
+            Err(e) => e,
+        }
+    }
+
+    #[tool(
         name = "screenshot",
         description = "See the screen. Returns an image of one monitor; use its pixel coordinates for click and scroll. Take a fresh one after acting to check the result."
     )]
@@ -170,7 +206,7 @@ impl GlideTools {
 
     #[tool(
         name = "click",
-        description = "Click at a point in the last screenshot. Say what you are clicking in `target`; clicks on things like Send, Delete, Pay or Buy ask the user first."
+        description = "Click at a point in the last screenshot. Say what you are clicking in `target`; clicks on things like Send, Delete, Pay or Buy ask the user first. One click per call; don't send several at once."
     )]
     async fn click(&self, Parameters(a): Parameters<ClickArgs>) -> CallToolResult {
         let (x, y) = match self.map(a.x, a.y) {

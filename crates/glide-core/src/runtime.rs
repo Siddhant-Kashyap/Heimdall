@@ -64,6 +64,7 @@ struct Job {
 
 pub struct Runtime {
     shell: Arc<crate::shell::ShellBridge>,
+    host: std::sync::OnceLock<std::sync::Weak<crate::confirm::RuntimeHost>>,
     queue: mpsc::UnboundedSender<Job>,
     events: broadcast::Sender<UiEvent>,
     /// Turns that are queued or running, with their cancel tokens.
@@ -101,6 +102,7 @@ impl Runtime {
         let active = Arc::new(Mutex::new(Vec::new()));
         let rt = Arc::new(Runtime {
             shell: Arc::new(crate::shell::ShellBridge::default()),
+            host: std::sync::OnceLock::new(),
             queue,
             events: events.clone(),
             active: active.clone(),
@@ -132,6 +134,19 @@ impl Runtime {
 
     pub fn voice_name(&self) -> String {
         self.tts.voice().map(|v| glide_voice::voice_label(&v)).unwrap_or_else(|| "off".into())
+    }
+
+    /// Runs a screen request the same way the agent's tools do (shell + accessibility).
+    pub async fn screen(&self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
+        use glide_mcp::Host;
+        match self.host.get().and_then(std::sync::Weak::upgrade) {
+            Some(h) => h.screen(method, params).await,
+            None => self.shell.call(method, params, std::time::Duration::from_secs(60)).await,
+        }
+    }
+
+    pub(crate) fn set_host(&self, host: &Arc<crate::confirm::RuntimeHost>) {
+        let _ = self.host.set(Arc::downgrade(host));
     }
 
     /// Glide's eyes and hands (the GNOME Shell extension).

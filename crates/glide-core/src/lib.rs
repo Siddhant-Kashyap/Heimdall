@@ -1,5 +1,6 @@
 //! Glide core: configuration and the runtime that ties voice and agents together.
 
+pub mod a11y;
 pub mod confirm;
 pub mod config;
 pub mod paths;

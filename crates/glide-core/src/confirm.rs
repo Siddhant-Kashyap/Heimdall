@@ -142,11 +142,15 @@ impl Runtime {
 #[derive(Default)]
 pub struct RuntimeHost {
     rt: OnceLock<Weak<Runtime>>,
+    a11y: crate::a11y::A11y,
+    /// Screen actions run one at a time, in the order they arrive.
+    act: tokio::sync::Mutex<()>,
 }
 
 impl RuntimeHost {
-    pub fn attach(&self, rt: &Arc<Runtime>) {
+    pub fn attach(self: &Arc<Self>, rt: &Arc<Runtime>) {
         let _ = self.rt.set(Arc::downgrade(rt));
+        rt.set_host(self);
     }
     fn rt(&self) -> Option<Arc<Runtime>> {
         self.rt.get().and_then(Weak::upgrade)
@@ -171,6 +175,38 @@ impl glide_mcp::Host for RuntimeHost {
 
     async fn screen(&self, method: &str, params: Value) -> Result<Value, String> {
         let Some(rt) = self.rt() else { return Err("Glide is shutting down".into()) };
+        let _turn = self.act.lock().await;
+        let id = params["id"].as_u64().unwrap_or(0) as usize;
+        match method {
+            "read_screen" => {
+                // The shell knows exactly which window is focused; without it, ask AT-SPI.
+                let f = rt.shell().call("focused", json!({}), std::time::Duration::from_secs(3)).await.unwrap_or(Value::Null);
+                let pid = f["pid"].as_u64().unwrap_or(0) as u32;
+                let title = f["title"].as_str().unwrap_or("");
+                return match self.a11y.read(pid, title).await {
+                    Ok(text) => Ok(json!({"text": text, "app": f["app"], "title": f["title"]})),
+                    Err(e) => Err(format!("{e:#}")),
+                };
+            }
+            "element" => {
+                return self.a11y.element(id).map(|e| json!({"name": e.name, "role": e.role})).map_err(|e| format!("{e:#}"));
+            }
+            "press_element" => {
+                return match self.a11y.press(id).await {
+                    Ok(done) => Ok(json!({"done": done})),
+                    Err(e) => {
+                        // No action: click the middle of it instead (needs the shell).
+                        let (x, y, w, h) = self.a11y.extents(id).await.map_err(|_| format!("{e:#}"))?;
+                        let f = rt.shell().call("focused", json!({}), std::time::Duration::from_secs(3)).await?;
+                        let (bx, by) = (f["buffer"]["x"].as_i64().unwrap_or(0), f["buffer"]["y"].as_i64().unwrap_or(0));
+                        let p = json!({"x": bx + (x + w / 2) as i64, "y": by + (y + h / 2) as i64});
+                        rt.shell().call("click", p, std::time::Duration::from_secs(5)).await?;
+                        Ok(json!({"done": "clicked it"}))
+                    }
+                };
+            }
+            _ => {}
+        }
         let timeout = std::time::Duration::from_secs(if method == "type" { 60 } else { 10 });
         rt.shell().call(method, params, timeout).await
     }

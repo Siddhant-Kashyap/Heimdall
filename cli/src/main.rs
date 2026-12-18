@@ -356,7 +356,7 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
             result?;
         }
         Request::Screen { method, params } => {
-            let r = rt.shell().call(&method, params, Duration::from_secs(60)).await;
+            let r = rt.screen(&method, params).await;
             let v = match r {
                 Ok(v) => serde_json::json!({"type": "screen", "result": v}),
                 Err(e) => serde_json::json!({"type": "screen", "error": e}),

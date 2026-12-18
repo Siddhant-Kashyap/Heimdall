@@ -114,6 +114,12 @@ pub struct ScrollArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct ElementArgs {
+    /// Element number from read_screen, e.g. 7 for [7].
+    pub id: u64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct WindowArgs {
     /// Window id from list_windows.
     pub id: u64,

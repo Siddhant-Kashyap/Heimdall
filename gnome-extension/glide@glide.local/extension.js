@@ -552,7 +552,12 @@ class Hands {
         if (!w)
             return {app: '', title: ''};
         const app = Shell.WindowTracker.get_default().get_window_app(w);
-        return {app: app?.get_name() ?? w.get_wm_class() ?? '', title: w.get_title() ?? '', id: w.get_id()};
+        const b = w.get_buffer_rect();
+        const f = w.get_frame_rect();
+        return {
+            app: app?.get_name() ?? w.get_wm_class() ?? '', title: w.get_title() ?? '', id: w.get_id(), pid: w.get_pid(),
+            buffer: {x: b.x, y: b.y, width: b.width, height: b.height}, frame: {x: f.x, y: f.y, width: f.width, height: f.height},
+        };
     }
 
     async screenshot({monitor}, notch) {
