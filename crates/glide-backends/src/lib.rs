@@ -2,6 +2,8 @@
 
 pub mod claude;
 mod claude_parse;
+pub mod codex;
+mod codex_parse;
 pub mod event;
 
 use async_trait::async_trait;
@@ -10,7 +12,16 @@ use tokio_util::sync::CancellationToken;
 
 pub use claude::{ClaudeCode, ClaudeConfig};
 pub use claude_parse::{summarize_tool, ClaudeParser};
+pub use codex::{Codex, CodexConfig};
+pub use codex_parse::{unwrap_shell, CodexParser, CodexRequest};
 pub use event::BackendEvent;
+
+/// Decides whether a backend's own tool call may run (rule engine + asking the user).
+/// `tool` uses Claude Code names ("Bash", "Write", "Edit", …) so one rule set serves all backends.
+#[async_trait]
+pub trait Approver: Send + Sync {
+    async fn approve(&self, tool: &str, input: &serde_json::Value) -> bool;
+}
 
 /// One agent that can take a user message and work on it.
 #[async_trait]
