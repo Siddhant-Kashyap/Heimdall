@@ -1,0 +1,7 @@
+{
+  "uuid": "glide@glide.local",
+  "name": "Glide",
+  "description": "The Glide voice assistant's notch: shows when Glide listens, thinks, speaks or needs a yes/no.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "version": 1
+}

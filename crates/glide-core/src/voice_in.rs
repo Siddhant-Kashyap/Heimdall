@@ -121,9 +121,22 @@ impl Runtime {
     async fn listen_once(self: Arc<Self>, v: Arc<VoiceIn>, flag: Arc<AtomicBool>, audio: Option<Vec<f32>>) {
         let vad = v.setup.vad_model.clone();
         let cfg = v.setup.listen.clone();
+        let rt = self.clone();
         let res = tokio::task::spawn_blocking(move || match audio {
             Some(samples) => utterance_from_samples(&vad, cfg, &samples),
-            None => record_utterance(&vad, cfg, flag, || {}),
+            None => {
+                // Peak loudness per 50 ms, mapped so normal speech fills most of the range.
+                let (mut peak, mut last) = (0f32, Instant::now());
+                record_utterance(&vad, cfg, flag, || {}, |rms| {
+                    peak = peak.max(rms);
+                    if last.elapsed().as_millis() >= 50 {
+                        let level = ((peak * 8.0).sqrt()).clamp(0.0, 1.0);
+                        rt.emit(UiEvent::Level { rms: level });
+                        peak = 0.0;
+                        last = Instant::now();
+                    }
+                })
+            }
         })
         .await;
         *v.listening.lock().unwrap() = None;

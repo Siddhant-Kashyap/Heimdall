@@ -100,7 +100,7 @@ impl Runtime {
         self.pending.lock().unwrap().as_ref().map(|p| p.question.clone())
     }
 
-    pub(crate) fn pending_id(&self) -> Option<u64> {
+    pub fn pending_id(&self) -> Option<u64> {
         self.pending.lock().unwrap().as_ref().map(|p| p.id)
     }
 

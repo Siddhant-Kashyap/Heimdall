@@ -55,7 +55,7 @@ async fn gsettings(args: &[&str]) -> Result<String> {
 }
 
 /// Parses GVariant `['/a/', '/b/']` or `@as []`.
-fn parse_list(s: &str) -> Vec<String> {
+pub(crate) fn parse_list(s: &str) -> Vec<String> {
     s.trim_start_matches("@as")
         .trim()
         .trim_start_matches('[')
@@ -66,7 +66,7 @@ fn parse_list(s: &str) -> Vec<String> {
         .collect()
 }
 
-fn format_list(list: &[String]) -> String {
+pub(crate) fn format_list(list: &[String]) -> String {
     let items: Vec<String> = list.iter().map(|p| format!("'{p}'")).collect();
     format!("[{}]", items.join(", "))
 }

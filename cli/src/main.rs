@@ -66,8 +66,13 @@ enum Cmd {
     Setup,
     /// Install for everyday use: ~/.local/bin, background daemon at login, shortcuts.
     Install,
+    /// Install the notch (the small status island under the top bar).
+    Notch,
     /// Undo `glide install` (keeps config and models).
     Uninstall,
+    /// Choose the speaking voice: andrew, ava, neerja, prabhat, next (or an Edge voice id).
+    /// Without a name, lists the voices. Switches instantly if the daemon is running.
+    Voice { name: Option<String> },
     /// Set wake phrases (e.g. `glide wake "hey glide"`), or `glide wake --off`.
     Wake {
         phrases: Vec<String>,
@@ -115,7 +120,9 @@ async fn main() -> Result<()> {
         Cmd::Stop => simple(Request::Stop).await,
         Cmd::Status => simple(Request::Status).await,
         Cmd::Setup => setup::run().await,
+        Cmd::Voice { name } => voice_cmd(name).await,
         Cmd::Install => install::install().await,
+        Cmd::Notch => install::install_notch().await,
         Cmd::Uninstall => install::uninstall().await,
         Cmd::Wake { phrases, off } => {
             let mut cfg = Config::load()?;
@@ -250,6 +257,7 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
                 busy: rt.is_busy(),
                 listening: rt.is_listening(),
                 backend: rt.backend_name().into(),
+                voice: rt.voice_name(),
             };
             write_json(&mut w, &reply).await?;
         }
@@ -260,6 +268,47 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
         Request::Answer { yes } => {
             let reply = if rt.answer(yes) { Reply::Ok } else { Reply::Nothing };
             write_json(&mut w, &reply).await?;
+        }
+        Request::Voice { name } => {
+            let current = rt.voice_name();
+            let id = if name == "next" {
+                let i = glide_voice::VOICES.iter().position(|(k, _, _)| *k == current).map_or(0, |i| i + 1);
+                Some(glide_voice::VOICES[i % glide_voice::VOICES.len()].1.to_string())
+            } else {
+                glide_voice::resolve_voice(&name)
+            };
+            match id {
+                Some(id) => {
+                    rt.set_voice(&id);
+                    if let Ok(mut cfg) = Config::load() {
+                        cfg.voice.tts_voice = id;
+                        let _ = cfg.save();
+                    }
+                    write_json(&mut w, &Reply::Ok).await?;
+                }
+                None => write_json(&mut w, &Reply::Nothing).await?,
+            }
+        }
+        Request::Watch => {
+            let mut rx = rt.subscribe();
+            let status = Reply::Status {
+                busy: rt.is_busy(),
+                listening: rt.is_listening(),
+                backend: rt.backend_name().into(),
+                voice: rt.voice_name(),
+            };
+            write_json(&mut w, &status).await?;
+            write_json(&mut w, &UiEvent::Voice { name: rt.voice_name() }).await?;
+            if let (Some(question), Some(id)) = (rt.pending_question(), rt.pending_id()) {
+                write_json(&mut w, &UiEvent::ConfirmRequest { id, question }).await?;
+            }
+            loop {
+                match rx.recv().await {
+                    Ok(ev) => write_json(&mut w, &ev).await?, // errors when the client leaves
+                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Closed) => break,
+                }
+            }
         }
     }
     Ok(())
@@ -362,21 +411,50 @@ async fn send_simple(stream: UnixStream, req: &Request) -> Result<Option<Reply>>
     Ok(serde_json::from_str(line.trim()).ok())
 }
 
+async fn voice_cmd(name: Option<String>) -> Result<()> {
+    let mut cfg = Config::load()?;
+    let Some(name) = name else {
+        let current = glide_voice::voice_label(&cfg.voice.tts_voice);
+        for (k, id, desc) in glide_voice::VOICES {
+            let mark = if *k == current { "●" } else { " " };
+            println!("{mark} {k:<8} {desc:<24} {id}");
+        }
+        println!("\nSwitch: glide voice ava   (or `glide voice next`)");
+        return Ok(());
+    };
+    if connect().await.is_some() {
+        return simple(Request::Voice { name }).await;
+    }
+    let id = if name == "next" {
+        let cur = glide_voice::voice_label(&cfg.voice.tts_voice);
+        let i = glide_voice::VOICES.iter().position(|(k, _, _)| *k == cur).map_or(0, |i| i + 1);
+        glide_voice::VOICES[i % glide_voice::VOICES.len()].1.to_string()
+    } else {
+        glide_voice::resolve_voice(&name).with_context(|| format!("unknown voice `{name}` (see `glide voice`)"))?
+    };
+    cfg.voice.tts_voice = id.clone();
+    cfg.save()?;
+    println!("✓ voice: {} ({id})", glide_voice::voice_label(&id));
+    Ok(())
+}
+
 async fn simple(req: Request) -> Result<()> {
     let Some(stream) = connect().await else {
         println!("glide daemon is not running (start it with `glide daemon`)");
         return Ok(());
     };
     match send_simple(stream, &req).await? {
-        Some(Reply::Status { busy, listening, backend }) => {
+        Some(Reply::Status { busy, listening, backend, voice }) => {
             let state = if listening { "listening" } else if busy { "busy" } else { "idle" };
-            println!("glide daemon running · backend: {backend} · {state}")
+            println!("glide daemon running · backend: {backend} · voice: {voice} · {state}")
         }
         Some(Reply::Ok) => match req {
             Request::Stop => println!("stopped"),
+            Request::Voice { .. } => println!("✓ voice switched"),
             Request::Answer { yes } => println!("answered {}", if yes { "yes" } else { "no" }),
             _ => {}
         },
+        Some(Reply::Nothing) if matches!(req, Request::Voice { .. }) => println!("unknown voice"),
         Some(Reply::Nothing) => println!("Glide isn't asking anything right now"),
         None => println!("no reply from daemon"),
     }

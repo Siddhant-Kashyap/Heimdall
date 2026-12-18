@@ -10,5 +10,5 @@ pub mod wake;
 pub use listen::{record_utterance, utterance_from_samples, EndReason, Endpointer, ListenConfig, Utterance, Mic, MicRead};
 pub use splitter::{clean_for_speech, SentenceSplitter};
 pub use stt::Stt;
-pub use tts::{Chime, Tts, TtsConfig};
+pub use tts::{resolve_voice, voice_label, Chime, Tts, TtsConfig, VOICES};
 pub use wake::WakeWords;

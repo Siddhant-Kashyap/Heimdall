@@ -11,6 +11,10 @@ pub enum Request {
     Status,
     Toggle,
     Answer { yes: bool },
+    /// Stream every event (after a status line) until the client hangs up. Used by the notch UI.
+    Watch,
+    /// Switch voice: a preset name (andrew, ava, neerja, prabhat), "next", or an Edge voice id.
+    Voice { name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -19,7 +23,7 @@ pub enum Reply {
     Ok,
     /// Nothing to act on (e.g. no open question).
     Nothing,
-    Status { busy: bool, listening: bool, backend: String },
+    Status { busy: bool, listening: bool, backend: String, #[serde(default)] voice: String },
 }
 
 #[cfg(test)]
@@ -33,7 +37,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"stop"}"#).unwrap(), Request::Stop);
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"status"}"#).unwrap(), Request::Status);
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"toggle"}"#).unwrap(), Request::Toggle);
-        let s = serde_json::to_string(&Reply::Status { busy: false, listening: true, backend: "claude".into() }).unwrap();
-        assert_eq!(s, r#"{"type":"status","busy":false,"listening":true,"backend":"claude"}"#);
+        let s = serde_json::to_string(&Reply::Status { busy: false, listening: true, backend: "claude".into(), voice: "ava".into() }).unwrap();
+        assert_eq!(s, r#"{"type":"status","busy":false,"listening":true,"backend":"claude","voice":"ava"}"#);
     }
 }

@@ -1,0 +1,78 @@
+.glide-notch {
+  background-color: #000;
+  border-radius: 0 0 22px 22px;
+  padding: 6px 14px 8px 12px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+}
+.glide-notch.glide-attn {
+  box-shadow: 0 6px 26px rgba(120, 90, 255, 0.35);
+}
+.glide-orb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background-gradient-direction: radial;
+  background-gradient-start: #9ff3ff;
+  background-gradient-end: #5b3dff;
+  box-shadow: 0 0 10px rgba(110, 170, 255, 0.85);
+}
+.glide-orb.idle {
+  background-gradient-start: #8a8f98;
+  background-gradient-end: #3a3d44;
+  box-shadow: none;
+}
+.glide-orb.thinking {
+  background-gradient-start: #f2b8ff;
+  background-gradient-end: #7a2cff;
+  box-shadow: 0 0 12px rgba(190, 110, 255, 0.9);
+}
+.glide-orb.speaking {
+  background-gradient-start: #b7ffe4;
+  background-gradient-end: #00a7ff;
+  box-shadow: 0 0 12px rgba(60, 200, 255, 0.9);
+}
+.glide-orb.confirm {
+  background-gradient-start: #ffe7a6;
+  background-gradient-end: #ff8a00;
+  box-shadow: 0 0 12px rgba(255, 170, 40, 0.9);
+}
+.glide-orb.error {
+  background-gradient-start: #ffb3b3;
+  background-gradient-end: #e0263b;
+  box-shadow: 0 0 10px rgba(255, 60, 80, 0.8);
+}
+.glide-bar {
+  width: 3px;
+  border-radius: 2px;
+  background-gradient-direction: vertical;
+  background-gradient-start: #9ff3ff;
+  background-gradient-end: #7a5cff;
+}
+.glide-text {
+  color: #f2f2f7;
+  font-size: 13px;
+  font-weight: 500;
+}
+.glide-sub {
+  color: rgba(235, 235, 245, 0.55);
+  font-size: 11px;
+}
+.glide-btn {
+  border-radius: 12px;
+  padding: 3px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+.glide-btn:hover { background-color: rgba(255, 255, 255, 0.24); }
+.glide-btn.yes { background-color: #2d7cf6; }
+.glide-btn.yes:hover { background-color: #4a90ff; }
+.glide-chip {
+  border-radius: 11px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: #e8e8f0;
+  background-color: rgba(255, 255, 255, 0.10);
+}
+.glide-chip:hover { background-color: rgba(120, 160, 255, 0.30); }

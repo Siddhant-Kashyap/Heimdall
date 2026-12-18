@@ -188,12 +188,14 @@ impl Mic {
 }
 
 /// Opens the default microphone and records one utterance. Blocking.
-/// `stop` ends recording early (keeps what was said). `on_speech` fires once when speech starts.
+/// `stop` ends recording early (keeps what was said). `on_speech` fires once when speech starts;
+/// `on_level` gets the loudness (RMS) of every chunk.
 pub fn record_utterance(
     vad_model: &Path,
     cfg: ListenConfig,
     stop: Arc<AtomicBool>,
     mut on_speech: impl FnMut(),
+    mut on_level: impl FnMut(f32),
 ) -> Result<Utterance> {
     let mut ep = Endpointer::new(vad_model, cfg)?;
     let mic = Mic::open()?;
@@ -207,6 +209,10 @@ pub fn record_utterance(
             MicRead::Timeout => continue,
             MicRead::Closed => break EndReason::Stopped,
         };
+        if !chunk.is_empty() {
+            let rms = (chunk.iter().map(|x| x * x).sum::<f32>() / chunk.len() as f32).sqrt();
+            on_level(rms);
+        }
         let end = ep.feed(&chunk);
         if !announced && ep.heard_speech() {
             announced = true;

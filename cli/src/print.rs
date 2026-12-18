@@ -36,7 +36,8 @@ impl Printer {
                 self.end_line(&mut out);
                 let _ = writeln!(out, "\x1b[36m🎙  listening…\x1b[0m");
             }
-            UiEvent::Listening { active: false } => {}
+            UiEvent::Listening { active: false } | UiEvent::Level { .. } | UiEvent::Speaking { .. } => {}
+            UiEvent::Voice { name } => eprintln!("\x1b[2m  🔊 voice: {name}\x1b[0m"),
             UiEvent::Heard { stt_ms, .. } => {
                 self.end_line(&mut out);
                 let _ = writeln!(out, "\x1b[2m   (understood in {stt_ms} ms)\x1b[0m");

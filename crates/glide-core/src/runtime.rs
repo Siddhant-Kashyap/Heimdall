@@ -29,6 +29,12 @@ pub enum UiEvent {
     /// Glide needs a yes/no from the user.
     ConfirmRequest { id: u64, question: String },
     ConfirmResolved { id: u64, approved: bool },
+    /// Microphone loudness while listening, 0..1 (about 20 per second).
+    Level { rms: f32 },
+    /// Glide started (true) or finished (false) speaking.
+    Speaking { active: bool },
+    /// The speaking voice changed (preset name, e.g. "andrew").
+    Voice { name: String },
 }
 
 impl UiEvent {
@@ -42,7 +48,10 @@ impl UiEvent {
             | UiEvent::Heard { .. }
             | UiEvent::Notice { .. }
             | UiEvent::ConfirmRequest { .. }
-            | UiEvent::ConfirmResolved { .. } => 0,
+            | UiEvent::ConfirmResolved { .. }
+            | UiEvent::Level { .. }
+            | UiEvent::Speaking { .. }
+            | UiEvent::Voice { .. } => 0,
         }
     }
 }
@@ -101,8 +110,26 @@ impl Runtime {
             next_confirm: AtomicU64::new(1),
             _mcp: Mutex::new(None),
         });
+        tokio::spawn(speaking_watch(Arc::downgrade(&rt), tts.clone()));
         tokio::spawn(turn_loop(backend, rx, events, active, tts));
         rt
+    }
+
+    /// Switch voice now (no restart). Says a short hello in the new voice.
+    pub fn set_voice(&self, voice_id: &str) {
+        self.tts.stop();
+        self.tts.set_voice(voice_id);
+        let name = glide_voice::voice_label(voice_id);
+        let mut pretty = name.clone();
+        if let Some(c) = pretty.get_mut(0..1) {
+            c.make_ascii_uppercase();
+        }
+        self.tts.speak(&format!("Hi, I'm {pretty}."));
+        self.emit(UiEvent::Voice { name });
+    }
+
+    pub fn voice_name(&self) -> String {
+        self.tts.voice().map(|v| glide_voice::voice_label(&v)).unwrap_or_else(|| "off".into())
     }
 
     pub fn backend_name(&self) -> &'static str {
@@ -355,5 +382,19 @@ mod tests {
         let t = rt.submit("x".into());
         let evs = collect_until_ended(&mut rx, t).await;
         assert!(matches!(evs.last().unwrap(), UiEvent::TurnEnded { outcome, .. } if outcome.starts_with("error")));
+    }
+}
+
+/// Emits `Speaking` when playback starts or stops.
+async fn speaking_watch(rt: std::sync::Weak<Runtime>, tts: Tts) {
+    let mut was = false;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        let Some(rt) = rt.upgrade() else { return };
+        let now = tts.is_speaking();
+        if now != was {
+            was = now;
+            rt.emit(UiEvent::Speaking { active: now });
+        }
     }
 }

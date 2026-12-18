@@ -59,8 +59,32 @@ struct Inner {
     next_id: Arc<AtomicU64>,
     /// (next id the player is waiting for, sink is empty)
     progress: watch::Receiver<(u64, bool)>,
-    voice: String,
+    voice: std::sync::Mutex<String>,
     rate: String,
+}
+
+/// Friendly voice presets: (name, Edge voice id, description).
+pub const VOICES: &[(&str, &str, &str)] = &[
+    ("andrew", "en-US-AndrewNeural", "US · male · warm"),
+    ("ava", "en-US-AvaNeural", "US · female · friendly"),
+    ("neerja", "en-IN-NeerjaNeural", "Indian · female"),
+    ("prabhat", "en-IN-PrabhatNeural", "Indian · male"),
+];
+
+/// "andrew" / "Ava" / "en-US-AndrewNeural" → Edge voice id. Unknown names are passed through
+/// only if they look like a full Edge id (xx-XX-NameNeural).
+pub fn resolve_voice(name: &str) -> Option<String> {
+    let n = name.trim();
+    if let Some((_, id, _)) = VOICES.iter().find(|(k, id, _)| k.eq_ignore_ascii_case(n) || id.eq_ignore_ascii_case(n)) {
+        return Some(id.to_string());
+    }
+    let parts: Vec<&str> = n.split('-').collect();
+    (parts.len() == 3 && n.ends_with("Neural")).then(|| n.to_string())
+}
+
+/// Edge voice id → preset name (or the id itself).
+pub fn voice_label(id: &str) -> String {
+    VOICES.iter().find(|(_, v, _)| *v == id).map(|(k, _, _)| k.to_string()).unwrap_or_else(|| id.to_string())
 }
 
 impl Tts {
@@ -101,10 +125,21 @@ impl Tts {
                 player_tx,
                 next_id,
                 progress,
-                voice: cfg.voice,
+                voice: std::sync::Mutex::new(cfg.voice),
                 rate: cfg.rate,
             })),
         }
+    }
+
+    /// Switch voice for everything spoken from now on.
+    pub fn set_voice(&self, voice: &str) {
+        if let Some(i) = &self.inner {
+            *i.voice.lock().unwrap() = voice.to_string();
+        }
+    }
+
+    pub fn voice(&self) -> Option<String> {
+        self.inner.as_ref().map(|i| i.voice.lock().unwrap().clone())
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -115,7 +150,8 @@ impl Tts {
     pub fn speak(&self, sentence: &str) {
         let Some(i) = &self.inner else { return };
         let id = i.next_id.fetch_add(1, Ordering::SeqCst);
-        let line = json!({"id": id, "text": sentence, "voice": i.voice, "rate": i.rate}).to_string();
+        let voice = i.voice.lock().unwrap().clone();
+        let line = json!({"id": id, "text": sentence, "voice": voice, "rate": i.rate}).to_string();
         if i.req_tx.send((id, line)).is_err() {
             let _ = i.player_tx.send(PlayerMsg::Skip(id));
         }
@@ -393,5 +429,18 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(20), tts.wait_idle()).await.unwrap();
         assert!(!tts.is_speaking());
         eprintln!("spoke two sentences in {:?}", t.elapsed());
+    }
+}
+
+#[cfg(test)]
+mod voice_tests {
+    use super::*;
+    #[test]
+    fn resolves_presets() {
+        assert_eq!(resolve_voice("Andrew").as_deref(), Some("en-US-AndrewNeural"));
+        assert_eq!(resolve_voice("ava").as_deref(), Some("en-US-AvaNeural"));
+        assert_eq!(resolve_voice("en-GB-SoniaNeural").as_deref(), Some("en-GB-SoniaNeural"));
+        assert_eq!(resolve_voice("bob"), None);
+        assert_eq!(voice_label("en-IN-NeerjaNeural"), "neerja");
     }
 }
