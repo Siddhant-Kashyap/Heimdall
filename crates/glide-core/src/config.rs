@@ -20,11 +20,42 @@ pub struct BackendConfig {
     pub active: String,
     pub claude: ClaudeSection,
     pub codex: CodexSection,
+    pub api: ApiSection,
 }
 
 impl Default for BackendConfig {
     fn default() -> Self {
-        Self { active: "claude".into(), claude: ClaudeSection::default(), codex: CodexSection::default() }
+        Self {
+            active: "claude".into(),
+            claude: ClaudeSection::default(),
+            codex: CodexSection::default(),
+            api: ApiSection::default(),
+        }
+    }
+}
+
+/// A model reached over HTTP: local (Ollama, LM Studio, llama.cpp) or hosted.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ApiSection {
+    /// "openai" (any OpenAI-compatible endpoint) or "anthropic".
+    pub kind: String,
+    pub base_url: String,
+    pub model: String,
+    /// Name of the environment variable holding the API key (empty = no key, e.g. Ollama).
+    pub api_key_env: String,
+    pub max_steps: usize,
+}
+
+impl Default for ApiSection {
+    fn default() -> Self {
+        Self {
+            kind: "openai".into(),
+            base_url: "http://localhost:11434/v1".into(),
+            model: "qwen3:8b".into(),
+            api_key_env: String::new(),
+            max_steps: 25,
+        }
     }
 }
 

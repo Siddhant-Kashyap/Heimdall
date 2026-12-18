@@ -9,7 +9,7 @@ pub mod voice_in;
 
 use std::sync::Arc;
 
-use glide_backends::{ClaudeCode, ClaudeConfig, Codex, CodexConfig};
+use glide_backends::{ApiConfig, ApiKind, ApiLoop, ClaudeCode, ClaudeConfig, Codex, CodexConfig};
 use glide_voice::{ListenConfig, Tts, TtsConfig};
 
 pub use config::Config;
@@ -50,6 +50,33 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
             },
             approver.clone(),
         )),
+        "api" => {
+            let a = &cfg.backend.api;
+            let kind = match a.kind.as_str() {
+                "anthropic" => ApiKind::Anthropic,
+                "openai" | "" => ApiKind::OpenAi,
+                other => anyhow::bail!("unknown api kind `{other}` (choose: openai, anthropic)"),
+            };
+            let api_key = if a.api_key_env.is_empty() {
+                None
+            } else {
+                Some(std::env::var(&a.api_key_env).map_err(|_| {
+                    anyhow::anyhow!("environment variable {} (the API key) is not set", a.api_key_env)
+                })?)
+            };
+            Box::new(ApiLoop::new(
+                ApiConfig {
+                    kind,
+                    base_url: a.base_url.clone(),
+                    model: a.model.clone(),
+                    api_key,
+                    system_prompt: prompt::VOICE_PROMPT.to_string(),
+                    home: paths::home(),
+                    max_steps: a.max_steps,
+                },
+                approver.clone(),
+            ))
+        }
         other => anyhow::bail!("unknown backend `{other}` (choose: claude, codex, api)"),
     };
     let tts = Tts::start(TtsConfig {

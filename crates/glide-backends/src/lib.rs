@@ -1,5 +1,7 @@
 //! Agent backends for Glide: drive a CLI agent or API and emit [`BackendEvent`]s.
 
+pub mod api_loop;
+mod api_tools;
 pub mod claude;
 mod claude_parse;
 pub mod codex;
@@ -10,6 +12,7 @@ use async_trait::async_trait;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
+pub use api_loop::{ApiConfig, ApiKind, ApiLoop};
 pub use claude::{ClaudeCode, ClaudeConfig};
 pub use claude_parse::{summarize_tool, ClaudeParser};
 pub use codex::{Codex, CodexConfig};

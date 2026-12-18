@@ -63,6 +63,23 @@ enum Cmd {
     Status,
     /// Install the speech engine and write a default config.
     Setup,
+    /// Choose the agent: claude, codex, or api (local model / API endpoint).
+    Use {
+        #[arg(value_parser = ["claude", "codex", "api"])]
+        backend: String,
+        /// For `api`: endpoint, e.g. http://localhost:11434/v1 (Ollama) or https://openrouter.ai/api/v1
+        #[arg(long)]
+        url: Option<String>,
+        /// For `api`: model name, e.g. qwen3:8b
+        #[arg(long)]
+        model: Option<String>,
+        /// For `api`: env var holding the key, e.g. OPENROUTER_API_KEY
+        #[arg(long)]
+        key_env: Option<String>,
+        /// For `api`: openai (default, any compatible endpoint) or anthropic
+        #[arg(long)]
+        kind: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -87,6 +104,17 @@ async fn main() -> Result<()> {
         Cmd::Stop => simple(Request::Stop).await,
         Cmd::Status => simple(Request::Status).await,
         Cmd::Setup => setup::run().await,
+        Cmd::Use { backend, url, model, key_env, kind } => {
+            let mut cfg = Config::load()?;
+            cfg.backend.active = backend.clone();
+            if let Some(u) = url { cfg.backend.api.base_url = u; }
+            if let Some(m) = model { cfg.backend.api.model = m; }
+            if let Some(k) = key_env { cfg.backend.api.api_key_env = k; }
+            if let Some(k) = kind { cfg.backend.api.kind = k; }
+            cfg.save()?;
+            println!("✓ Glide will use {backend}. Restart `glide daemon` to switch.");
+            Ok(())
+        }
     }
 }
 
