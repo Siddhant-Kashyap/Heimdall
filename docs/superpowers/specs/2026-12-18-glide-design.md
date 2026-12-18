@@ -247,6 +247,7 @@ Latency target from end of speech to first action or spoken word: **under 1 s of
 5. Backends: Codex app-server, Gemini, ApiLoop (OpenAI-compatible + Anthropic, which covers Ollama/LM Studio).
 6. Screen control: portals, PipeWire, input, AT-SPI, GNOME extension, takeover detection.
 7. User-defined wake words through sherpa-onnx KWS.
+8. **Immersive mode** (own spec before building): full-screen mirrored webcam view with a futuristic overlay; local MediaPipe hand tracking; gestures (pinch = grab, spread = open/expand, palm = release, swipe = dismiss) to grab app icons and open them, and to move/resize real windows through the step-6 GNOME extension. Voice works alongside.
 
 Later, as separate specs: macOS platform impl; Android (Tauri 2 mobile, Moonshine or a small local model, or an API).
 
