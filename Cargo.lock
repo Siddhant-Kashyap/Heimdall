@@ -1154,6 +1154,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "atspi",
+ "axum",
  "dirs",
  "futures-util",
  "glide-backends",

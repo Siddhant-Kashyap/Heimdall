@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glide · Immersive</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<video id="cam" autoplay playsinline muted></video>
+<div id="tint"></div>
+<div id="grid"></div>
+<div id="scan"></div>
+<canvas id="hands"></canvas>
+<div id="orbs"></div>
+
+<div class="hud corner tl"></div><div class="hud corner tr"></div>
+<div class="hud corner bl"></div><div class="hud corner br"></div>
+
+<header>
+  <div class="brand"><span class="dot"></span>GLIDE <span class="sep">//</span> IMMERSIVE</div>
+  <div class="stats"><span id="tracked">HANDS 0</span><span id="fps">— FPS</span><span id="clock">--:--</span></div>
+</header>
+
+<div id="status">Starting camera…</div>
+
+<footer>
+  <span class="pill"><b>Pinch</b> an app to grab it</span>
+  <span class="pill"><b>Spread your fingers</b> to open it</span>
+  <span class="pill"><b>Both palms</b> or <b>Esc</b> to exit</span>
+</footer>
+
+<div id="launch"><div class="burst"></div><div class="label"></div></div>
+
+<script type="module" src="app.mjs"></script>
+</body>
+</html>

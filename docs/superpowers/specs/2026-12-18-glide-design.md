@@ -287,3 +287,19 @@ This spec covers 7 build steps. Write **one implementation plan per step** (step
 - **MCP tools:** `screenshot` (JPEG, longest side 1366, coordinates mapped back through the monitor's logical size), `click` (with a required `target`, checked against the dangerous-click words), `type_text` (checked as a shell command when a terminal is focused; non-ASCII text is pasted), `press_keys`, `scroll`, `list_windows`, `focus_window` and `open_app`. The last screenshot's mapping is shared across MCP sessions.
 - **Clicks hover first:** a click moves the pointer onto the target and waits ~120 ms before pressing. The first test click on a GTK header button didn't open its menu; with the hover delay, the menu opened and all four Calculator clicks landed, the first one starting from across the screen.
 - **Verified in a headless nested GNOME Shell 50:** run `gnome-shell --headless --virtual-monitor`, with XDG_CONFIG_HOME and XDG_DATA_HOME isolated for the whole `dbus-run-session`. Otherwise dconf writes leak into the real session. Results: the agent did "12 × 34 in Calculator by clicking" in 14 s and answered 408. Typing `rm …` into Terminal asked first, and the answer "no" kept the file.
+
+### Reading the screen (AT-SPI)
+
+- `read_screen` finds the focused window (the extension reports its pid and title), walks its accessibility tree with the pure-Rust `atspi` crate, and returns a compact outline: buttons, links, fields and similar get `[n]` numbers, and other text is listed plain. It skips hidden nodes and stops at 300 lines or 4000 nodes. Calculator takes about 90 ms.
+- Numbers stay stable for a window across reads, so `[29] "="` still means `=` after the display changes.
+- `press_element` uses the element's own action (click/press/activate/…), falling back to a click on its on-screen position. It goes through the same safety check as `click`, by element name.
+- Screen actions run one at a time in arrival order. Agents sometimes send several presses at once, which otherwise landed out of order.
+- GTK 4 doesn't report sensitive/enabled state reliably, so the outline doesn't claim "disabled".
+
+### Immersive mode
+
+- A local page (`immersive/`, compiled into the binary) served by the daemon on 127.0.0.1 with a random token, opened in a Chrome/Chromium kiosk window with its own profile. Only that profile auto-grants the camera.
+- MediaPipe HandLandmarker (tasks-vision 1.4.0, float16 model) runs in the page on GPU, falling back to CPU. The assets (~23 MB) are downloaded once into `~/.local/share/glide/immersive/`.
+- Gestures (`immersive/gestures.mjs`, unit-tested in Node): pinch with hysteresis (on below 0.30 palm lengths, off above 0.45) grabs the orb under the pinch point. The orb follows the hand and grows as the fingers open, and opens once fully spread for 160 ms. If the hand goes limp for 1.6 s or is lost for 0.7 s, the orb is dropped back. Both open palms held for 1.2 s exit.
+- Opening: apps go through the extension's `open_app` (falling back to `gtk-launch`), sites through `xdg-open`. Then the kiosk window closes.
+- Testing: `?sim` exposes `window.glideSim(hands)` for injecting landmarks. The end-to-end test drives a fake camera over DevTools in a hidden nested GNOME Shell: pinch the Files orb, drag it, spread, and Files opens.

@@ -25,6 +25,8 @@ pub enum Request {
     },
     /// Switch voice: a preset name (andrew, ava, neerja, prabhat), "next", or an Edge voice id.
     Voice { name: String },
+    /// Immersive mode on/off; None toggles.
+    Immersive { on: Option<bool> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

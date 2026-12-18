@@ -64,6 +64,7 @@ struct Job {
 
 pub struct Runtime {
     shell: Arc<crate::shell::ShellBridge>,
+    immersive: crate::immersive::Immersive,
     host: std::sync::OnceLock<std::sync::Weak<crate::confirm::RuntimeHost>>,
     queue: mpsc::UnboundedSender<Job>,
     events: broadcast::Sender<UiEvent>,
@@ -102,6 +103,7 @@ impl Runtime {
         let active = Arc::new(Mutex::new(Vec::new()));
         let rt = Arc::new(Runtime {
             shell: Arc::new(crate::shell::ShellBridge::default()),
+            immersive: Default::default(),
             host: std::sync::OnceLock::new(),
             queue,
             events: events.clone(),
@@ -147,6 +149,31 @@ impl Runtime {
 
     pub(crate) fn set_host(&self, host: &Arc<crate::confirm::RuntimeHost>) {
         let _ = self.host.set(Arc::downgrade(host));
+    }
+
+    pub fn immersive_on(&self) -> bool {
+        self.immersive.is_on()
+    }
+
+    /// A short message in the notch.
+    pub fn show_notice(&self, text: &str) {
+        self.notice(text);
+    }
+
+    pub(crate) fn immersive_state(&self) -> &crate::immersive::Immersive {
+        &self.immersive
+    }
+
+    /// Turns immersive mode on or off (None = toggle). Returns whether it is now on.
+    pub async fn immersive(self: &Arc<Self>, on: Option<bool>, sites: &[(String, String, String)]) -> anyhow::Result<bool> {
+        let want = on.unwrap_or(!self.immersive.is_on());
+        if want {
+            self.tts.stop();
+            self.immersive.start(self, sites).await?;
+        } else {
+            self.immersive.stop();
+        }
+        Ok(want)
     }
 
     /// Glide's eyes and hands (the GNOME Shell extension).

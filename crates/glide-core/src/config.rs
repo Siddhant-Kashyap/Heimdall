@@ -13,6 +13,46 @@ pub struct Config {
     pub backend: BackendConfig,
     pub voice: VoiceConfig,
     pub session: SessionConfig,
+    pub immersive: ImmersiveConfig,
+}
+
+/// Immersive mode: favourite apps plus these web shortcuts float as orbs.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ImmersiveConfig {
+    pub hotkey: String,
+    pub sites: Vec<Site>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Site {
+    pub name: String,
+    pub url: String,
+    #[serde(default)]
+    pub glyph: String,
+}
+
+impl Default for ImmersiveConfig {
+    fn default() -> Self {
+        let site = |name: &str, url: &str, glyph: &str| Site { name: name.into(), url: url.into(), glyph: glyph.into() };
+        Self {
+            hotkey: "<Shift><Super>i".into(),
+            sites: vec![
+                site("X", "https://x.com", "𝕏"),
+                site("YouTube", "https://youtube.com", "▶"),
+                site("Gmail", "https://mail.google.com", "✉"),
+            ],
+        }
+    }
+}
+
+impl ImmersiveConfig {
+    pub fn site_tuples(&self) -> Vec<(String, String, String)> {
+        self.sites
+            .iter()
+            .map(|s| (s.name.clone(), s.url.clone(), if s.glyph.is_empty() { s.name.chars().take(1).collect() } else { s.glyph.clone() }))
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

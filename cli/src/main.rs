@@ -79,6 +79,11 @@ enum Cmd {
     /// Choose the speaking voice: andrew, ava, neerja, prabhat, next (or an Edge voice id).
     /// Without a name, lists the voices. Switches instantly if the daemon is running.
     Voice { name: Option<String> },
+    /// Immersive mode: full-screen camera, grab an app with a pinch, spread your fingers to open it.
+    Immersive {
+        #[arg(long)]
+        off: bool,
+    },
     /// Set wake phrases (e.g. `glide wake "hey glide"`), or `glide wake --off`.
     Wake {
         phrases: Vec<String>,
@@ -127,6 +132,7 @@ async fn main() -> Result<()> {
         Cmd::Status => simple(Request::Status).await,
         Cmd::Setup => setup::run().await,
         Cmd::Voice { name } => voice_cmd(name).await,
+        Cmd::Immersive { off } => immersive_cmd(off).await,
         Cmd::Screen { method, params } => {
             let params: serde_json::Value = serde_json::from_str(&params).context("params must be JSON")?;
             let Some(stream) = connect().await else { bail!("glide daemon is not running") };
@@ -285,6 +291,18 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
         Request::Answer { yes } => {
             let reply = if rt.answer(yes) { Reply::Ok } else { Reply::Nothing };
             write_json(&mut w, &reply).await?;
+        }
+        Request::Immersive { on } => {
+            let sites = Config::load().unwrap_or_default().immersive.site_tuples();
+            let rt2 = rt.clone();
+            // Opening can take a moment (first run downloads the hand model): reply right away.
+            tokio::spawn(async move {
+                if let Err(e) = rt2.immersive(on, &sites).await {
+                    tracing::warn!("immersive: {e:#}");
+                    rt2.show_notice(&format!("Immersive mode: {e}"));
+                }
+            });
+            write_json(&mut w, &Reply::Ok).await?;
         }
         Request::Voice { name } => {
             let current = rt.voice_name();
@@ -491,6 +509,25 @@ async fn voice_cmd(name: Option<String>) -> Result<()> {
     Ok(())
 }
 
+async fn immersive_cmd(off: bool) -> Result<()> {
+    if connect().await.is_some() {
+        return simple(Request::Immersive { on: Some(!off) }).await;
+    }
+    if off {
+        println!("glide daemon is not running");
+        return Ok(());
+    }
+    // No daemon: run immersive mode on its own until the window closes.
+    let cfg = Config::load()?;
+    let rt = glide_core::build_runtime(&cfg, false, false).await?;
+    rt.immersive(Some(true), &cfg.immersive.site_tuples()).await?;
+    println!("Immersive mode is open. Pinch an app to grab it, spread your fingers to open it. Esc to leave.");
+    while rt.immersive_on() {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    }
+    Ok(())
+}
+
 async fn simple(req: Request) -> Result<()> {
     let Some(stream) = connect().await else {
         println!("glide daemon is not running (start it with `glide daemon`)");
@@ -504,6 +541,8 @@ async fn simple(req: Request) -> Result<()> {
         Some(Reply::Ok) => match req {
             Request::Stop => println!("stopped"),
             Request::Voice { .. } => println!("✓ voice switched"),
+            Request::Immersive { on: Some(false) } => println!("immersive mode closed"),
+            Request::Immersive { .. } => println!("✓ opening immersive mode"),
             Request::Answer { yes } => println!("answered {}", if yes { "yes" } else { "no" }),
             _ => {}
         },

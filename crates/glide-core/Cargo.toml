@@ -20,6 +20,7 @@ glide-mcp.workspace = true
 
 atspi = { version = "0.30", default-features = false, features = ["proxies", "connection", "tokio", "zbus"] }
 futures-util = "0.3"
+axum = "0.8"
 
 [dev-dependencies]
 async-trait.workspace = true

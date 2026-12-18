@@ -2,6 +2,7 @@
 
 pub mod a11y;
 pub mod confirm;
+pub mod immersive;
 pub mod config;
 pub mod paths;
 pub mod prompt;
