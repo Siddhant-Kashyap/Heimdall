@@ -13,21 +13,116 @@ Glide is a fast, open-source voice layer written in Rust. It ships no model of i
 - **Immersive mode:** Shift+Super+I opens a full-screen camera view with your apps floating as orbs. Pinch one to grab it, drag it, then spread your fingers to open it. Opening an app keeps hand control running on the desktop: pinch a window to move it, pinch with both hands to resize it, drop it on Minimize / Close / Maximize. Both open palms bring the launcher back; Shift+Super+I again (from the launcher) turns hand control off. Hand tracking (MediaPipe) runs on your machine; the camera never leaves it.
 - **The notch:** a small island under the GNOME top bar that shows Glide listening (live waveform), thinking, speaking or asking.
 
-## Quick start
+## Install and run
+
+### What you need
+
+- Linux on an x86-64 PC with **GNOME 45 or newer on Wayland**, and PipeWire for sound. The commands below are for Ubuntu 24.04 or newer; on another distribution, install the same packages under its own names.
+- A microphone, an internet connection (for the spoken voice and for cloud agents) and a few GB of free disk space for the build and the speech model. Glide uses about 1 GB of memory while it runs.
+- One agent: [Claude Code](https://code.claude.com/docs) (the default), Codex, a local model server such as Ollama, or an API key.
+- Only for immersive mode: a webcam and Chrome or Chromium.
+
+### 1. Install the system packages
 
 ```sh
-cargo build --release
-./target/release/glide setup      # speech models + Edge TTS (one time)
-./target/release/glide install    # background daemon, Super+G shortcut, notch
+sudo apt update
+sudo apt install -y git curl bzip2 build-essential pkg-config libasound2-dev pipewire-bin libspa-0.2-modules
 ```
 
-Then press **Super+G** and speak. **Shift+Super+G** (or saying "stop") stops Glide.
+### 2. Install Rust and uv
+
+Rust builds Glide; [uv](https://docs.astral.sh/uv/) sets up the spoken voice.
+
+```sh
+curl -sSf https://sh.rustup.rs | sh -s -- -y
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Close the terminal and open a new one, so it finds both.
+
+### 3. Set up your agent
+
+For Claude Code, install it and log in once:
+
+```sh
+curl -fsSL https://claude.ai/install.sh | bash
+claude      # log in, then type /exit
+```
+
+To use something else, see [Choose the agent](#choose-the-agent) after step 5.
+
+### 4. Download and build Glide
+
+```sh
+git clone https://github.com/Siddhant-Kashyap/Heimdall.git
+cd Heimdall
+cargo build --release        # about 5 minutes the first time
+```
+
+### 5. Set up and install
+
+```sh
+./target/release/glide setup      # downloads the speech model (about 480 MB, one time)
+./target/release/glide install    # starts Glide now and at every login; adds the shortcuts and the notch
+```
+
+`setup` ends by suggesting `glide hotkeys`; you can skip that, because `install` does it.
+
+### 6. Log out and back in
+
+GNOME only finds the notch and screen control after a new login. Then press **Super+G** and speak.
+
+| Do this | To |
+|---|---|
+| **Super+G** | talk |
+| **Shift+Super+G**, or say "stop" | stop Glide |
+| **Shift+Super+I** | open or close immersive mode |
+
+### Use a wake word (optional)
+
+```sh
+glide wake "jarvis"                # any phrase you like; `glide wake --off` turns it off
+systemctl --user restart glide
+```
+
+The microphone then stays open while you are logged in. Listening for the phrase happens on your computer.
+
+### Choose the agent
+
+```sh
+glide use claude
+glide use codex
+glide use api --url http://localhost:11434/v1 --model qwen3:8b                                  # Ollama
+glide use api --url https://openrouter.ai/api/v1 --model MODEL --key-env OPENROUTER_API_KEY     # any API
+systemctl --user restart glide     # needed after each switch
+```
+
+Glide runs in the background, so it does not see keys exported in `~/.bashrc`. Put the key in `~/.config/environment.d/glide.conf` as `OPENROUTER_API_KEY=...`, then log out and back in.
+
+### If something does not work
+
+| Problem | Try |
+|---|---|
+| Nothing happens | `systemctl --user status glide`, then the log: `journalctl --user -u glide -f` |
+| `glide: command not found` | Open a new terminal, or run `~/.local/bin/glide` |
+| No notch, or Glide cannot control windows | Log out and back in, then `gnome-extensions enable glide@glide.local` |
+| The build fails on `alsa-sys` | Repeat step 1: `pkg-config` or `libasound2-dev` is missing |
+| It cannot find `claude` or `codex` | Glide looks in `~/.local/bin`, `~/.cargo/bin`, `~/.npm-global/bin`, `~/.bun/bin`, `/usr/local/bin` and `/usr/bin`. If yours is elsewhere (nvm, for example), put its full path in `bin` under `[backend.claude]` or `[backend.codex]` in `~/.config/glide/config.toml` |
+
+### Update or remove
+
+```sh
+git pull && cargo build --release && ./target/release/glide install    # update, from the Heimdall folder
+glide uninstall                                                         # remove; keeps your settings and models
+```
+
+After an update, log out and back in to load a changed notch.
+
+## Everyday commands
 
 ```sh
 glide say "how big is my Downloads folder?"   # type instead of talk
-glide use codex                                # or: claude, api --url … --model …
 glide voice ava                                # andrew · ava · neerja · prabhat
-glide wake "hey glide"                         # optional wake word (keeps the microphone open)
 glide immersive                                # hand-gesture mode (needs Chrome or Chromium)
 ```
 
