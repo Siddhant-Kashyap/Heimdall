@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glide: talk to your Linux computer</title>
+<meta name="description" content="An open-source voice assistant for Linux. It opens apps, finds files and moves windows, using the AI agent you already have.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Glide: talk to your Linux computer">
+<meta property="og:description" content="An open-source voice assistant that opens apps, finds files and moves windows, using the AI agent you already have.">
+<meta property="og:url" content="https://siddhant-kashyap.github.io/Heimdall/">
+<meta property="og:image" content="https://siddhant-kashyap.github.io/Heimdall/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="627">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="panel">
+  <a class="name" href="#top">Glide</a>
+  <nav><a class="wide" href="#hands">Hand gestures</a><a class="wide" href="#privacy">Privacy</a><a href="#install">Install</a><a href="https://github.com/Siddhant-Kashyap/Heimdall">GitHub</a></nav>
+</header>
+<div class="notch" aria-hidden="true" data-state="listening">
+  <i class="orb"></i><span class="bars"></span>
+  <span class="text"><b>Listening…</b><small></small></span>
+  <span class="yn"><em>No</em><em class="y">Yes</em></span>
+</div>
+
+<main id="main">
+<section class="hero" id="top">
+  <h1>Talk to your Linux&nbsp;computer.</h1>
+  <p class="lead">Glide is an open-source voice assistant that opens apps, finds files and moves windows for you. The thinking is done by the AI agent you already use.</p>
+  <p class="cta"><a class="btn" href="#install">Install Glide</a><a class="btn ghost" href="https://github.com/Siddhant-Kashyap/Heimdall">View the code</a></p>
+  <img class="shot" src="img/desktop.webp" width="2000" height="1250" alt="A GNOME desktop with a file manager and a text editor open. A small black notch under the top bar shows a sound wave and the word Listening.">
+</section>
+
+<section class="talk">
+  <h2>One small notch tells you what it’s doing</h2>
+  <p class="sub">Say your wake word, “Jarvis” for example, or press Super+G. Then just talk.</p>
+  <ol>
+    <li><img src="img/n-listening.webp" width="1320" height="250" loading="lazy" alt="Notch showing a live sound wave and the word Listening"><p><b>It listens.</b> The wave follows your voice.</p></li>
+    <li><img src="img/n-thinking.webp" width="1320" height="250" loading="lazy" alt="Notch showing the request, Open my weekend plan and read me Saturday, and the action, Opening Weekend plan.md"><p><b>It works.</b> You see what it heard and what it’s doing.</p></li>
+    <li><img src="img/n-speaking.webp" width="1320" height="250" loading="lazy" alt="Notch showing the spoken reply about Saturday’s plan"><p><b>It answers.</b> The reply is spoken as it’s written.</p></li>
+    <li><img src="img/n-confirm.webp" width="1320" height="250" loading="lazy" alt="Notch asking, Should I delete the 3 old invoices, with No and Yes buttons"><p><b>It asks first.</b> Deleting, installing and other risky steps wait for your yes.</p></li>
+  </ol>
+</section>
+
+<section class="interrupt">
+  <h2>Interrupt it, like you would a person</h2>
+  <div class="chat">
+    <p class="g">Saturday starts at the farmers market at nine, then you fix the</p>
+    <p class="u">Wait, move the bike to Sunday.</p>
+    <p class="g">Done. The bike is on Sunday now.</p>
+  </div>
+  <p class="sub">Start talking and Glide pauses to listen. It remembers what it was doing and how much you had already heard, so you can change your mind halfway through. Its own voice is filtered out of the microphone.</p>
+</section>
+
+<section class="hands" id="hands">
+  <h2>Or put the mouse down and use your hands</h2>
+  <p class="sub">Press Shift+Super+I and your webcam tracks your hands. Pinch an app to grab it, then spread your fingers to open it.</p>
+  <img class="shot" src="img/immersive.webp" width="1920" height="1080" loading="lazy" alt="Immersive mode: apps float as glowing circles while two tracked hands are drawn as lines. One hand pinches the YouTube circle.">
+  <div class="pair">
+    <figure><img class="shot" src="img/move.webp" width="1600" height="1000" loading="lazy" alt="A window held by a pinching hand, above three targets: Minimize, Close and Maximize"><figcaption><b>Pinch to move a window.</b> Drop it on a target to minimize, close or maximize it.</figcaption></figure>
+    <figure><img class="shot" src="img/resize.webp" width="1600" height="1000" loading="lazy" alt="A window being stretched between two pinching hands"><figcaption><b>Pinch with both hands to resize.</b> Pull them apart and the window grows.</figcaption></figure>
+  </div>
+</section>
+
+<section class="agents">
+  <h2>Bring your own AI</h2>
+  <p class="sub">Glide has no model of its own for the thinking. Pick one, and switch with a single command.</p>
+  <dl>
+    <div><dt>Claude Code</dt><dd><code>glide use claude</code></dd></div>
+    <div><dt>Codex</dt><dd><code>glide use codex</code></dd></div>
+    <div><dt>A local model, such as Ollama</dt><dd><code>glide use api --url http://localhost:11434/v1 --model qwen3:8b</code></dd></div>
+    <div><dt>Any OpenAI-compatible or Anthropic API</dt><dd><code>glide use api --url … --model … --key-env …</code></dd></div>
+  </dl>
+</section>
+
+<section class="privacy" id="privacy">
+  <h2>What stays on your computer</h2>
+  <div class="cols">
+    <div><h3>Stays with you</h3><ul><li>Your microphone audio. Speech is turned into text on your machine.</li><li>Your camera. Hand tracking runs on your machine too.</li><li>The log of everything Glide did.</li></ul></div>
+    <div><h3>Goes online</h3><ul><li>Your request, and what the agent reads to answer it, go to the AI you picked. With a local model, they don’t.</li><li>The text of each reply goes to Microsoft’s Edge voice service, which speaks it. You can turn the voice off.</li></ul></div>
+  </div>
+</section>
+
+<section class="install" id="install">
+  <h2>Install it</h2>
+  <p class="sub">You need Linux with GNOME 45 or newer on Wayland, a microphone, Rust, uv and one AI agent. The <a href="https://github.com/Siddhant-Kashyap/Heimdall#install-and-run">full guide</a> covers each of them step by step.</p>
+  <div class="term"><button type="button" id="copy">Copy</button><pre><code>git clone https://github.com/Siddhant-Kashyap/Heimdall.git
+cd Heimdall
+cargo build --release
+./target/release/glide setup
+./target/release/glide install</code></pre></div>
+  <p class="sub">Log out and back in, press <kbd>Super</kbd>+<kbd>G</kbd>, and say something. It’s early software, so please <a href="https://github.com/Siddhant-Kashyap/Heimdall/issues">report what breaks</a>.</p>
+</section>
+</main>
+<footer><p>Free and open source under the MIT license. Written in Rust. Mac and Android are planned.</p><p>The screenshots show Glide’s real interface, with sample files, sample requests and simulated hands.</p></footer>
+<script src="site.js"></script>
+</body>
+</html>

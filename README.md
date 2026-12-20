@@ -2,6 +2,10 @@
 
 Talk to your Linux computer; the AI agent you already have does the work.
 
+**[See it in pictures on the website →](https://siddhant-kashyap.github.io/Heimdall/)**
+
+[![Glide listening, shown by the notch at the top of a GNOME desktop](site/img/desktop.webp)](https://siddhant-kashyap.github.io/Heimdall/)
+
 Glide is a fast, open-source voice layer written in Rust. It ships no model of its own. It drives what you already use: **Claude Code**, **Codex**, a **local model** (Ollama, LM Studio, llama.cpp), or **any API** (OpenAI-compatible or Anthropic).
 
 - **Voice in:** Parakeet TDT 0.6B speech-to-text runs on your machine (~0.2 s to understand a sentence). Use a hotkey (Super+G) or your own wake word ("hey glide"), which is off by default. "Hey Glide, what time is it?" works in one breath.

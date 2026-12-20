@@ -383,6 +383,9 @@ class Notch {
             const [, subW] = this._sub.visible ? this._sub.get_preferred_width(-1) : [0, 0];
             const w = Math.max(MIN_TEXT_W, Math.min(MAX_TEXT_W, Math.max(mainW, subW)));
             this._main.width = w;
+            // The row asks for its height without a width, which gives one line only.
+            this._main.height = -1;
+            this._main.height = this._main.get_preferred_height(w)[1];
             this._textBox.width = w;
         }
 
@@ -392,7 +395,8 @@ class Notch {
         this.actor.min_width_set = false;
         const [, natW] = this.actor.get_preferred_width(-1);
         this.actor.width = from;
-        this._place(Math.ceil(natW), true);
+        // Spare pixels: on HiDPI screens rounding can otherwise cut "Yes" to "Y…".
+        this._place(Math.ceil(natW) + 4, true);
 
         if (s === 'listening' || s === 'processing' || s === 'thinking' || s === 'confirm')
             this._startAnim();
