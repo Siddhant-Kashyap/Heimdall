@@ -28,7 +28,7 @@ Glide is a fast, open-source voice layer written in Rust. It ships no model of i
    - **My laptop:** no API key needed. Glide on your computer does the thinking with the agent you already use there. See [Pair your phone](#pair-your-phone).
    - **An API key** from Anthropic, OpenAI or OpenRouter. The service charges you for use.
 
-Tap the floating orb and say "open YouTube", "set a timer for 5 minutes" or "text Maya I'm late". You always press the final Send or Call button. To build it yourself, see [android/README.md](android/README.md).
+Tap the floating orb and say "open YouTube", "set a timer for 5 minutes" or "text Maya I'm late". Turn on [Use my apps](#let-it-use-your-apps) and it can work inside your other apps too. To build it yourself, see [android/README.md](android/README.md).
 
 ### Pair your phone
 
@@ -43,6 +43,21 @@ Now you can say "open YouTube" (on the phone) or "what's in my Downloads folder 
 `glide phones` lists paired phones and `glide unpair "<name>"` removes one. A paired phone can use your computer's agent, so unpair a phone you lose.
 
 The two connect directly when they can, using [iroh](https://www.iroh.computer). Otherwise the traffic goes through iroh's public relays, which can't read it.
+
+### Let it use your apps
+
+With this on, Glide reads the screen, taps, types and scrolls for you, so you can say "read my latest email" or "reply to Maya: see you at 1".
+
+1. In the Glide app, open **Settings**, find **Use my apps** and tap **Open Accessibility**. Turn on Glide there.
+2. If Android says "Restricted setting": tap **Open App info** in Glide, then **⋮** at the top right, then **Allow restricted settings**. Do step 1 again.
+
+How it stays in bounds:
+
+- It looks at the screen only while it works on something you asked for. What it reads goes to your AI. Hold the bubble to stop it.
+- It asks **Yes / No** before buttons such as Send, Pay, Order, Call or Delete, and does nothing without a yes. These rules run on the phone, so the AI can't skip them.
+- It never types passwords, PINs, card numbers or one-time codes, and never answers permission windows.
+- It recognises risky buttons by the names apps give them. An app that names a button misleadingly could get past that, so watch it with money and messages.
+- Some apps, such as banking apps, may refuse to work while an accessibility service is on, or hide their screens from it.
 
 ## Install and run
 
@@ -167,7 +182,7 @@ sites = [{ name = "X", url = "https://x.com", glyph = "𝕏" }, { name = "YouTub
 
 ## Status
 
-Linux (GNOME, Wayland) works today. Planned next: a desktop app for settings and history, then macOS. An early Android app is available; next it learns to use the screen.
+Linux (GNOME, Wayland) works today. Planned next: a desktop app for settings and history, then macOS. An early Android app is available; next it gets a small offline mode.
 
 Tests: `cargo test --workspace` and `node immersive/gestures.test.mjs`. The design is in `docs/superpowers/specs/`.
 

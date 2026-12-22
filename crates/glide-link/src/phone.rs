@@ -208,8 +208,14 @@ impl Backend for LaptopBackend {
                     tokio::spawn(async move {
                         let (parts, is_error) =
                             if known { host.call(&name, &args).await } else { (vec![Part::Text("there is no such tool".into())], true) };
-                        let text = parts.into_iter().filter_map(|p| if let Part::Text(t) = p { Some(t) } else { None }).collect::<Vec<_>>().join("\n");
-                        let _ = out.send(ToLaptop::ToolResult { id, text, is_error });
+                        let (mut texts, mut image) = (vec![], None);
+                        for p in parts {
+                            match p {
+                                Part::Text(t) => texts.push(t),
+                                Part::Image { data, .. } => image = Some(data),
+                            }
+                        }
+                        let _ = out.send(ToLaptop::ToolResult { id, text: texts.join("\n"), is_error, image });
                     });
                 }
             }

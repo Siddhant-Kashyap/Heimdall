@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -21,18 +23,25 @@ import uniffi.glide_mobile.PhoneTools
 import uniffi.glide_mobile.ToolReply
 
 /** Carries out the AI's tool calls with public Android intents. Runs on a background thread. */
-class PhoneActions(private val ctx: Context) : PhoneTools {
+class PhoneActions(private val ctx: Context, private val me: Owner) : PhoneTools {
+    private val hands = Hands(ctx, me)
 
-    private class Refused(message: String) : Exception(message)
+    fun begin() = synchronized(this) { hands.begin() }
 
-    override fun run(name: String, argsJson: String): ToolReply = try {
-        ToolReply(act(name, JSONObject(argsJson)), false)
-    } catch (e: Refused) {
-        ToolReply(e.message!!, true)
-    } catch (_: ActivityNotFoundException) {
-        ToolReply("No app on this phone can do that.", true)
-    } catch (e: Exception) {
-        ToolReply("That did not work: ${e.javaClass.simpleName}", true)
+    /** One step at a time, whatever the AI sends. */
+    override fun run(name: String, argsJson: String): ToolReply = synchronized(this) {
+        try {
+            me.check()
+            val a = JSONObject(argsJson)
+            val r = if (name in SCREEN) hands.run(name, a) else Shown(act(name, a))
+            ToolReply(r.text, false, r.image)
+        } catch (e: Refused) {
+            ToolReply(e.message!!, true, null)
+        } catch (_: ActivityNotFoundException) {
+            ToolReply("No app on this phone can do that.", true, null)
+        } catch (e: Exception) {
+            ToolReply("That did not work: ${e.javaClass.simpleName}", true, null)
+        }
     }
 
     private fun act(name: String, a: JSONObject): String = when (name) {
@@ -64,20 +73,46 @@ class PhoneActions(private val ctx: Context) : PhoneTools {
             "Asked the clock app for a $s second timer."
         }
         "media" -> media(a.getString("action"))
+        "list_apps" -> launchable().map { it.loadLabel(ctx.packageManager).toString() }.distinct().sorted().joinToString(", ")
+        "flashlight" -> {
+            val on = a.getBoolean("on")
+            val cams = ctx.getSystemService(CameraManager::class.java)
+            val id = cams.cameraIdList.firstOrNull { cams.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+                ?: throw Refused("This phone has no flashlight.")
+            cams.setTorchMode(id, on)
+            "The flashlight is ${if (on) "on" else "off"}."
+        }
+        "set_volume" -> {
+            val audio = ctx.getSystemService(AudioManager::class.java)
+            val stream = when (a.optString("sound", "media")) {
+                "ring" -> AudioManager.STREAM_RING
+                "alarm" -> AudioManager.STREAM_ALARM
+                "call" -> AudioManager.STREAM_VOICE_CALL
+                else -> AudioManager.STREAM_MUSIC
+            }
+            val low = audio.getStreamMinVolume(stream); val high = audio.getStreamMaxVolume(stream)
+            val p = a.getInt("percent").coerceIn(0, 100)
+            try {
+                audio.setStreamVolume(stream, low + Math.round((high - low) * p / 100f), AudioManager.FLAG_SHOW_UI)
+            } catch (_: SecurityException) {
+                throw Refused("Do Not Disturb does not let Glide change this volume.")
+            }
+            "The volume is set to $p%."
+        }
         "find_contact" -> findContact(a.getString("name"))
-        "dial" -> { open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.getString("number"), null))); "The dialer is open with the number. The user must press Call." }
+        "dial" -> { open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.getString("number"), null))); "The dialer is open with the number. Call has not been pressed." }
         "draft_sms" -> {
             open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", a.getString("number"), null)).putExtra("sms_body", a.getString("text")))
-            "The message is written but not sent. The user must press Send."
+            "The message is written but not sent. Send has not been pressed."
         }
         "draft_email" -> {
             open(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(a.optString("to")) +
                 "?subject=" + Uri.encode(a.getString("subject")) + "&body=" + Uri.encode(a.getString("body")))))
-            "The email is written but not sent. The user must press Send."
+            "The email is written but not sent. Send has not been pressed."
         }
         "share_text" -> {
             open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.getString("text")), null))
-            "The share menu is open. The user picks where to send it."
+            "The share menu is open."
         }
         "open_settings" -> {
             open(Intent(when (a.getString("page")) {
@@ -113,10 +148,12 @@ class PhoneActions(private val ctx: Context) : PhoneTools {
         }
     }
 
+    private fun launchable() = ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .filter { it.activityInfo.packageName != ctx.packageName }
+
     private fun openApp(spoken: String): String {
         val pm = ctx.packageManager
-        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .filter { it.activityInfo.packageName != ctx.packageName }
+        val apps = launchable()
         val labels = apps.map { it.loadLabel(pm).toString() }
         val i = matchApp(labels, spoken)
         if (i < 0) throw Refused("No installed app matches \"$spoken\".")
@@ -156,5 +193,9 @@ class PhoneActions(private val ctx: Context) : PhoneTools {
             }
         }
         return if (found.isEmpty()) "No contact matches \"$name\"." else found.joinToString("\n")
+    }
+
+    private companion object {
+        val SCREEN = setOf("read_screen", "wait", "tap", "type_text", "scroll", "go", "screenshot", "tap_at")
     }
 }

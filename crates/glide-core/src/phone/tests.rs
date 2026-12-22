@@ -42,7 +42,8 @@ impl ToolHost for FakePhone {
         vec![HostTool { name: "open_app".into(), description: "Open an app".into(), schema: json!({"type": "object"}) }]
     }
     async fn call(&self, name: &str, args: &Value) -> (Vec<Part>, bool) {
-        (vec![Part::Text(format!("{name} {}", args["name"].as_str().unwrap()))], false)
+        let shot = Part::Image { data: "SlBH".into(), mime: "image/jpeg".into() };
+        (vec![Part::Text(format!("{name} {}", args["name"].as_str().unwrap())), shot], false)
     }
 }
 
@@ -96,7 +97,7 @@ async fn talks_and_uses_the_phones_tools() {
     let rig = Rig::new("talk").await;
     let mut p = rig.phone(true, Arc::new(|_| {})).await;
     assert_eq!(ask(&mut p, "hi").await, "you said hi");
-    assert_eq!(ask(&mut p, "open").await, r#"Ok("open_app Maps")"#);
+    assert_eq!(ask(&mut p, "open").await, r#"Ok(RemoteReply { text: "open_app Maps", image: Some("SlBH") })"#);
     assert!(ask(&mut p, "secret").await.contains("no such tool"));
 }
 

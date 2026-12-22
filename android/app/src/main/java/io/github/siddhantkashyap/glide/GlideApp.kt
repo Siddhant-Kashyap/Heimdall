@@ -1,8 +1,10 @@
 package io.github.siddhantkashyap.glide
 
 import android.app.Application
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -13,13 +15,18 @@ import uniffi.glide_mobile.Assistant
 import uniffi.glide_mobile.Event
 import uniffi.glide_mobile.Laptop
 import uniffi.glide_mobile.Listener
+import uniffi.glide_mobile.PhoneTools
+import uniffi.glide_mobile.ToolReply
 import uniffi.glide_mobile.pair
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** One side of the conversation, for the screen. */
 data class Line(val byUser: Boolean, val text: String)
 
 /** Holds the one conversation, shared by the bubble and the app's screen. */
-class GlideApp : Application() {
+class GlideApp : Application(), Owner {
     private val main = Handler(Looper.getMainLooper())
     lateinit var store: AiStore
         private set
@@ -36,6 +43,59 @@ class GlideApp : Application() {
     /** The bubble, while it is on screen. */
     var onLook: ((Look) -> Unit)? = null
     var onLevel: ((Float) -> Unit)? = null
+    /** Shows or hides the bubble for a moment. Hides it only if it covers part of the area; says whether it did. */
+    var onAside: ((Boolean, Rect?) -> Boolean)? = null
+    /** A finger is on the bubble: the user may be about to stop Glide, so do nothing. */
+    @Volatile var touching = false
+    /** Screen control was turned on or off. */
+    var onTouchChange: (() -> Unit)? = null
+    private val tools by lazy { PhoneActions(this, this) }
+    /** The request whose tools are running. Set on their thread. */
+    private val serving = ThreadLocal<Long>()
+    @Volatile private var fresh = true
+
+    // ---- For tools, on their own thread
+
+    /** Waits for the main thread. */
+    private fun <T> onMain(block: () -> T): T {
+        val r = CompletableFuture<T>()
+        main.post { runCatching(block).fold(r::complete, r::completeExceptionally) }
+        return r.get(5, TimeUnit.SECONDS)
+    }
+
+    override fun check() {
+        val since = SystemClock.uptimeMillis()
+        while (touching && SystemClock.uptimeMillis() - since < 20_000) Thread.sleep(20)
+        if (session.turn == 0L || serving.get().let { it != null && it != session.turn }) throw Refused("The user stopped this.")
+    }
+
+    override fun ask(question: String): Boolean {
+        val r = CompletableFuture<Boolean>()
+        val id = onMain { session.ask(question) { r.complete(it) } }
+        return try {
+            r.get(45, TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            onMain { session.expire(id) }
+            false
+        }
+    }
+
+    override fun <T> aside(area: Rect?, block: () -> T): T {
+        val hide = onAside ?: return block()
+        check()
+        if (!onMain { hide(true, area) }) return block()
+        Thread.sleep(90)       // until it is really gone from the screen
+        try { return block() } finally { main.post { hide(false, null) } }
+    }
+
+    /** Ties each tool call to the request it belongs to. */
+    private val toolsForTurn = object : PhoneTools {
+        override fun run(name: String, argsJson: String): ToolReply {
+            serving.set(session.turn)
+            if (fresh) { fresh = false; tools.begin() }
+            try { return tools.run(name, argsJson) } finally { serving.remove() }
+        }
+    }
 
     private var brain: Brain? = null
     private var brainConfig: AiConfig? = null
@@ -77,14 +137,14 @@ class GlideApp : Application() {
     }
 
     private inner class RustBrain(c: AiConfig) : Brain, Listener {
-        private val core = PhoneActions(this@GlideApp).let { tools ->
+        private val core = toolsForTurn.let { tools ->
             val l = c.laptop
             if (c.provider == Provider.Laptop && l != null) Assistant.onLaptop(Laptop(l.secret, l.id, l.name), tools, this)
             else Assistant(AiSettings(c.provider == Provider.Anthropic, c.baseUrl, c.model, c.key), tools, this)
         }
         override fun warm() = core.warm()
         override fun answer(question: Long, yes: Boolean) = core.answer(question.toULong(), yes)
-        override fun ask(text: String) = core.ask(text).toLong()
+        override fun ask(text: String): Long { fresh = true; return core.ask(text).toLong() }
         override fun interrupt(heard: String, stop: Boolean) = core.interrupt(heard, stop)
         override fun reset() = core.reset()
 

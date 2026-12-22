@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
 import android.text.TextUtils
@@ -75,17 +76,31 @@ class BubbleService : Service() {
     }
 
     private fun window(w: Int, h: Int) = LayoutParams(
-        w, h, LayoutParams.TYPE_APPLICATION_OVERLAY,
+        w, h, if (trusted) LayoutParams.TYPE_ACCESSIBILITY_OVERLAY else LayoutParams.TYPE_APPLICATION_OVERLAY,
         LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_NO_LIMITS or LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.TOP or Gravity.START }
 
+    /** Some screens, such as Settings, hide ordinary bubbles. With screen control on, ours stays. */
+    private var trusted = false
+
+    private fun removeViews() {
+        app.touching = false
+        orb?.let { it.removeCallbacks(hide); runCatching { wm.removeViewImmediate(it) } }
+        card?.let { runCatching { wm.removeViewImmediate(it) } }
+        orb = null; card = null
+    }
+
     private fun addViews() {
-        wm = getSystemService(WindowManager::class.java)
+        val before = if (this::orbAt.isInitialized) orbAt else null
+        val touch = Touch.now
+        trusted = touch != null
+        wm = (touch ?: this).getSystemService(WindowManager::class.java)
         val size = dp(ORB)
         orbAt = window(size, size).apply {
             x = screen.width() - size + dp(TUCK)
             y = (screen.height() * 0.6f).toInt()
+            if (before != null) { x = before.x; y = before.y }
         }
         orb = OrbView(this).also {
             it.contentDescription = "Glide. Tap to talk, hold to stop."
@@ -121,7 +136,18 @@ class BubbleService : Service() {
         wm.addView(card, cardAt)
 
         app.onLook = ::render
+        app.onTouchChange = { removeViews(); addViews() }
         app.onLevel = { orb?.level = it }
+        app.onAside = aside@{ away, area ->
+            val c = card
+            val over = area == null || Rect.intersects(area, Rect(orbAt.x, orbAt.y, orbAt.x + orbAt.width, orbAt.y + orbAt.height)) ||
+                c?.visibility == View.VISIBLE && Rect.intersects(area, Rect(cardAt.x, cardAt.y, cardAt.x + c.width, cardAt.y + c.height))
+            if (away && !over) return@aside false
+            orb?.visibility = if (away) View.INVISIBLE else View.VISIBLE
+            card?.alpha = if (away) 0f else 1f
+            card?.let { if (away && it.visibility == View.VISIBLE) { it.visibility = View.INVISIBLE } else if (!away && it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE }
+            true
+        }
         app.bubbleOn = true
         render(app.look)
     }
@@ -130,6 +156,7 @@ class BubbleService : Service() {
         val o = orb ?: return
         val c = card ?: return
         o.mode = l.mode
+        o.keepScreenOn = l.mode != Mode.Idle && l.mode != Mode.Problem   // long tasks need the screen
         o.removeCallbacks(hide)
         if (l.mode == Mode.Idle) {
             o.postDelayed(hide, 1500)
@@ -180,6 +207,7 @@ class BubbleService : Service() {
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    app.touching = true
                     downX = e.rawX; downY = e.rawY; startX = orbAt.x; startY = orbAt.y
                     moved = false; held = false
                     v.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
@@ -190,6 +218,7 @@ class BubbleService : Service() {
                     if (moved) moveTo(startX + dx.toInt(), startY + dy.toInt())
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    app.touching = false
                     v.removeCallbacks(hold)
                     if (moved) moveTo(if (orbAt.x + v.width / 2 < screen.width() / 2) -dp(TUCK) else Int.MAX_VALUE / 2, orbAt.y)
                     else if (!held && e.action == MotionEvent.ACTION_UP) v.performClick()
@@ -216,10 +245,10 @@ class BubbleService : Service() {
         app.session.stop()
         app.onLook = null
         app.onLevel = null
+        app.onAside = null
+        app.onTouchChange = null
         app.bubbleOn = false
-        orb?.let { it.removeCallbacks(hide); wm.removeView(it) }
-        card?.let(wm::removeView)
-        orb = null; card = null
+        removeViews()
         super.onDestroy()
     }
 

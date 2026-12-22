@@ -126,8 +126,8 @@ The accessibility tree comes first, as numbered elements like the laptop's `read
 Each step ends with something usable, and gets its own plan.
 
 1. **It talks:** app, bubble, voice, API key, app actions. *Done (0.1.0).*
-2. **It links:** pairing, laptop's Claude, laptop control from the phone. *Moved ahead of taps: without it, someone with no API key cannot use the app at all.*
-3. **It taps:** accessibility service, screen reading, real taps.
+2. **It links:** pairing, laptop's Claude, laptop control from the phone. *Moved ahead of taps: without it, someone with no API key cannot use the app at all. Done (0.2.0).*
+3. **It taps:** accessibility service, screen reading, real taps. *Done (0.3.0). The risk rules run on the phone, not on the laptop.*
 4. **It works offline:** small phone model.
 5. **Release:** signed APK on GitHub, install guide, website section.
 

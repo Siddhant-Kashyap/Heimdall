@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+private val SCREEN_EXAMPLES = listOf("Read my latest email", "What are my notifications?", "Turn on dark mode")
 private val EXAMPLES = listOf("Set a timer for 5 minutes", "Open YouTube", "Directions to the nearest café")
 
 @Composable
@@ -63,7 +64,7 @@ fun Home(app: GlideApp, bubble: (Boolean) -> Unit, openSettings: () -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopBar(app.bubbleOn, bubble) { focus.clearFocus(); openSettings() }
         Crossfade(app.lines.isEmpty(), Modifier.weight(1f), label = "talk") { empty ->
-            if (empty) Hello(app, look, tap) else Talk(app, look)
+            if (empty) Hello(app, look, tap, openSettings) else Talk(app, look)
         }
         AnimatedVisibility(look.mode == Mode.Asking) { YesNo { app.session.answer(it) } }
         Composer(app, look, tap)
@@ -88,7 +89,7 @@ private fun TopBar(on: Boolean, bubble: (Boolean) -> Unit, openSettings: () -> U
 
 /** Before the first words: the orb takes the stage. */
 @Composable
-private fun Hello(app: GlideApp, look: Look, tap: () -> Unit) = Column(
+private fun Hello(app: GlideApp, look: Look, tap: () -> Unit, openSettings: () -> Unit) = Column(
     Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
 ) {
     Orb(
@@ -113,7 +114,12 @@ private fun Hello(app: GlideApp, look: Look, tap: () -> Unit) = Column(
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     AnimatedVisibility(look.mode == Mode.Idle && !typing) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            EXAMPLES.forEach { e ->
+            if (!Touch.on) Text(
+                "Let Glide use your apps  ›", Modifier.clip(CircleShape).background(Color(0x269FF3FF)).border(1.dp, Color(0x809FF3FF), CircleShape)
+                    .clickable(role = Role.Button, onClick = openSettings).padding(horizontal = 20.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyMedium, color = Cyan,
+            )
+            (if (Touch.on) SCREEN_EXAMPLES else EXAMPLES).forEach { e ->
                 Text(
                     e, Modifier.clip(CircleShape).background(Glass).border(1.dp, GlassEdge, CircleShape)
                         .clickable(role = Role.Button) { app.session.type(e) }.padding(horizontal = 20.dp, vertical = 12.dp),

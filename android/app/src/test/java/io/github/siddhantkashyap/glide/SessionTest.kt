@@ -157,4 +157,23 @@ class SessionTest {
         for (t in listOf("No.", "Don’t", "yes, no wait", "do not do it")) assertEquals(t, false, Session.yesOrNo(t))
         for (t in listOf("", "what", "nothing")) assertEquals(t, null, Session.yesOrNo(t))
     }
+
+    @Test fun `the phone's own questions are answered on the phone`() {
+        val got = mutableListOf<Boolean>()
+        s.ask("Tap Send?") { got += it }
+        assertEquals("nothing is running", listOf(false), got)
+        s.type("text Maya hi")
+        assertEquals(1L, s.turn)
+        s.ask("Tap Send?") { got += it }
+        assertEquals(Mode.Asking, s.look.mode)
+        s.answer(true)
+        val late = s.ask("Tap Pay?") { got += it }
+        s.expire(late)
+        assertEquals(Mode.Thinking, s.look.mode)
+        s.ask("Tap Delete?") { got += it }
+        s.stop()
+        assertEquals(listOf(false, true, false, false), got)
+        assertEquals(0L, s.turn)
+        assertTrue("the laptop is not told", brain.log.none { it.startsWith("answer") })
+    }
 }

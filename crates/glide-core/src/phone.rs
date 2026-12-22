@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use glide_backends::{Backend, BackendEvent};
 use glide_link::proto::{read, write, ToLaptop, ToPhone, Tool};
 use glide_link::{pair, Code, EndpointId, LinkEndpoint, Net, SecretKey, LINK_ALPN, PAIR_ALPN};
-use glide_mcp::RemoteTool;
+use glide_mcp::{RemoteReply, RemoteTool};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
@@ -20,7 +20,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{confirm, paths, prompt, write_private, Config, Runtime};
 
-const TOOL_TIMEOUT: Duration = Duration::from_secs(45);
+/// The phone may have to ask its user first.
+const TOOL_TIMEOUT: Duration = Duration::from_secs(90);
 /// A little longer than the phone needs to read the question out.
 const QUESTION_TIMEOUT: Duration = Duration::from_secs(45);
 /// How long an agent is kept for a phone that went away.
@@ -330,7 +331,7 @@ impl Phones {
                     let agent = s.agent.clone();
                     tokio::spawn(async move { agent.lock().await.backend.reset().await });
                 }
-                Ok(ToLaptop::ToolResult { id, text, is_error }) => s.host.tool_done(id, if is_error { Err(text) } else { Ok(text) }),
+                Ok(ToLaptop::ToolResult { id, text, is_error, image }) => s.host.tool_done(id, if is_error { Err(text) } else { Ok(RemoteReply { text, image }) }),
                 Ok(ToLaptop::Answer { id, yes }) => s.host.answered(id, yes),
                 Ok(ToLaptop::Hello { .. }) => {}
                 Err(e) => break if conn.close_reason().is_some() { Ok(()) } else { Err(e) },
@@ -404,7 +405,7 @@ pub struct PhoneHost {
     names: HashMap<String, String>,
     out: Mutex<Option<UnboundedSender<ToPhone>>>,
     next: AtomicU64,
-    calls: Mutex<HashMap<u64, oneshot::Sender<Result<String, String>>>>,
+    calls: Mutex<HashMap<u64, oneshot::Sender<Result<RemoteReply, String>>>>,
     questions: Mutex<HashMap<u64, oneshot::Sender<bool>>>,
 }
 
@@ -448,7 +449,7 @@ impl PhoneHost {
         self.calls.lock().unwrap().clear();
         self.questions.lock().unwrap().clear();
     }
-    fn tool_done(&self, id: u64, r: Result<String, String>) {
+    fn tool_done(&self, id: u64, r: Result<RemoteReply, String>) {
         if let Some(tx) = self.calls.lock().unwrap().remove(&id) {
             let _ = tx.send(r);
         }
@@ -495,7 +496,7 @@ impl glide_mcp::Host for PhoneHost {
         self.tools.clone()
     }
 
-    async fn call_remote(&self, name: &str, args: Value) -> Result<String, String> {
+    async fn call_remote(&self, name: &str, args: Value) -> Result<RemoteReply, String> {
         let real = self.names.get(name).cloned().ok_or("there is no such tool")?;
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();

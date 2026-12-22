@@ -29,7 +29,14 @@ pub enum ToLaptop {
     Ask { turn: u64, text: String },
     Cancel { turn: u64 },
     Reset,
-    ToolResult { id: u64, text: String, is_error: bool },
+    ToolResult {
+        id: u64,
+        text: String,
+        is_error: bool,
+        /// A JPEG picture, in base64.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        image: Option<String>,
+    },
     Answer { id: u64, yes: bool },
 }
 

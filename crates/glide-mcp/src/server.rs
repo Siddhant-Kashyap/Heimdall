@@ -34,6 +34,14 @@ pub struct RemoteTool {
     pub schema: Value,
 }
 
+/// What a remote tool gives back.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RemoteReply {
+    pub text: String,
+    /// A JPEG picture, in base64.
+    pub image: Option<String>,
+}
+
 /// What the MCP tools need from the app.
 #[async_trait]
 pub trait Host: Send + Sync + 'static {
@@ -51,7 +59,7 @@ pub trait Host: Send + Sync + 'static {
     fn remote_tools(&self) -> Vec<RemoteTool> {
         vec![]
     }
-    async fn call_remote(&self, _name: &str, _args: Value) -> Result<String, String> {
+    async fn call_remote(&self, _name: &str, _args: Value) -> Result<RemoteReply, String> {
         Err("That tool is not available.".into())
     }
 }
@@ -126,7 +134,12 @@ impl GlideTools {
                 Box::pin(async move {
                     let r = host.call_remote(&name, args.clone()).await;
                     host.log_action(json!({"tool": name, "input": args, "allowed": true, "ok": r.is_ok()}));
-                    Ok(r.map_or_else(fail, done).into())
+                    let shown = |r: RemoteReply| {
+                        let mut parts = vec![ContentBlock::text(r.text)];
+                        parts.extend(r.image.map(|i| ContentBlock::image(i, "image/jpeg")));
+                        CallToolResult::success(parts)
+                    };
+                    Ok(r.map_or_else(fail, shown).into())
                 })
             }));
         }

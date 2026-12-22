@@ -166,6 +166,19 @@ fun SettingsScreen(can: Allowed, ai: AiConfig, app: GlideApp, act: MainActivity,
         Text("Its brain", style = MaterialTheme.typography.titleLarge)
         AiForm(ai, "Save", save)
 
+        Text("Use my apps", style = MaterialTheme.typography.titleLarge)
+        if (Touch.on) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Filled.Check, null, tint = Cyan)
+            Text("Glide can read the screen, tap and type for you", color = Soft)
+        } else {
+            Text("Let Glide work inside your other apps: read an email, reply to a chat, order food.", color = Soft)
+            Text("While it works on something you asked for, what is on the screen goes to your AI. It asks before it sends, pays, calls or deletes. It never types passwords.", color = Soft)
+            Text("1. Open Accessibility, find Glide (it may be under Downloaded apps) and turn it on.")
+            OutlinedButton(act::openAccessibility, shape = CircleShape) { Text("Open Accessibility", color = Ink) }
+            Text("2. Only if Android says “Restricted setting”: open App info, tap ⋮ at the top right, choose Allow restricted settings, then do step 1 again.")
+            OutlinedButton(act::openAppInfo, shape = CircleShape) { Text("Open App info", color = Ink) }
+        }
+
         Text("Contacts", style = MaterialTheme.typography.titleLarge)
         if (can.contacts) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Filled.Check, null, tint = Cyan)
@@ -183,7 +196,7 @@ fun SettingsScreen(can: Allowed, ai: AiConfig, app: GlideApp, act: MainActivity,
             else "Your phone’s speech service turns your speech into text, which may use the internet."), color = Soft,
         )
         Text("With My laptop, what you say goes to your laptop, encrypted, and on to the agent it uses. With an API key, it goes to that AI service. Keys are stored encrypted on this phone.", color = Soft)
-        Text("Glide never sends a message or places a call by itself. You press the last button.", color = Soft)
+        Text("If you turned on Use my apps, Glide looks at the screen only while it works on a request. It recognises risky buttons by their names, so keep an eye on it with money and messages. Hold the bubble to stop it.", color = Soft)
         OutlinedButton({ app.forget(); back() }, enabled = app.lines.isNotEmpty(), shape = CircleShape) { Text("Clear this conversation", color = if (app.lines.isEmpty()) Soft else Ink) }
         Spacer(Modifier.height(24.dp))
     }

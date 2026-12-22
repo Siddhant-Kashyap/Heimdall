@@ -56,10 +56,13 @@ class Session(
     /** The conversation as it happens: whole requests, and replies one sentence at a time. */
     private val said: (byUser: Boolean, text: String) -> Unit = { _, _ -> },
 ) {
-    private var turn = 0L
+    /** The request being worked on, or 0. Tools read it from other threads. */
+    @Volatile var turn = 0L
+        private set
     private var replying = false          // the AI has not finished this turn
     private var reply = ""
     private var question: BrainEvent.Question? = null
+    private var onAnswer: ((Boolean) -> Unit)? = null   // for a question from the phone itself
     private var unclear = false           // the answer was not a yes or a no, once
     private var listenId = 0              // makes late callbacks from an old recording harmless
 
@@ -84,13 +87,29 @@ class Session(
     /** The Yes and No buttons. */
     fun answer(yes: Boolean) {
         val q = question ?: return
+        val local = onAnswer
+        onAnswer = null
         closeQuestion()
-        brain()?.answer(q.id, yes)
+        if (local != null) local(yes) else brain()?.answer(q.id, yes)
         said(true, if (yes) "Yes" else "No")
         set(Mode.Thinking, if (yes) "Yes" else "No", "Thinking…")
     }
 
+    /** A question from the phone itself, about a step the AI wants to take there. */
+    fun ask(text: String, reply: (Boolean) -> Unit): Long {
+        if (turn == 0L) { reply(false); return 0 }
+        val id = --localId
+        onBrain(turn, BrainEvent.Question(id, text))
+        onAnswer = reply
+        return id
+    }
+    private var localId = 0L
+
+    /** Nobody answered in time. */
+    fun expire(id: Long) { if (question?.id == id) onBrain(turn, BrainEvent.QuestionOver(id)) }
+
     private fun closeQuestion() {
+        onAnswer?.let { onAnswer = null; it(false) }
         question = null
         unclear = false
         if (answering) { answering = false; listenId++; ears.cancel() }
@@ -183,7 +202,7 @@ class Session(
 
     /** Stopping also answers an open question with no. */
     private fun cutOff(stop: Boolean) {
-        question?.let { brain()?.answer(it.id, false) }
+        onAnswer?.let { onAnswer = null; it(false) } ?: question?.let { brain()?.answer(it.id, false) }
         question = null
         unclear = false
         answering = false
@@ -218,11 +237,13 @@ class Session(
             }
             BrainEvent.Done -> {
                 replying = false
-                question = null
+                turn = 0
+                if (question != null) closeQuestion()
                 if (!voice.busy) set(Mode.Idle)
             }
             is BrainEvent.Failed -> {
                 replying = false
+                turn = 0
                 if (question != null) closeQuestion()
                 set(Mode.Problem, e.message)
             }

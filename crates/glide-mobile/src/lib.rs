@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 uniffi::setup_scaffolding!();
 
-const MAX_STEPS: usize = 20;
+const MAX_STEPS: usize = 40;
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct AiSettings {
@@ -70,6 +70,8 @@ pub fn pair(code: String, phone_name: String) -> Result<Laptop, PairError> {
 pub struct ToolReply {
     pub text: String,
     pub is_error: bool,
+    /// A JPEG picture, in base64.
+    pub image: Option<String>,
 }
 
 /// Carries out tool calls on the phone. May block; runs on a background thread.
@@ -110,7 +112,11 @@ impl ToolHost for Host {
     async fn call(&self, name: &str, args: &Value) -> (Vec<Part>, bool) {
         let (tools, name, args) = (self.0.clone(), name.to_string(), args.to_string());
         match tokio::task::spawn_blocking(move || tools.run(name, args)).await {
-            Ok(r) => (vec![Part::Text(r.text)], r.is_error),
+            Ok(r) => {
+                let mut parts = vec![Part::Text(r.text)];
+                parts.extend(r.image.map(|data| Part::Image { data, mime: "image/jpeg".into() }));
+                (parts, r.is_error)
+            }
             Err(_) => (vec![Part::Text("the phone could not do that".into())], true),
         }
     }

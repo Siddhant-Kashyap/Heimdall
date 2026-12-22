@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Glide</string>
+    <string name="touch_summary">Lets Glide read the screen and tap for you</string>
+    <string name="touch_description">When you ask Glide to do something in another app, it reads what is on the screen, taps, types and scrolls for you. What it reads goes to the AI you chose. It only looks while it is working on something you asked for, asks you before it sends, pays or deletes, and never types passwords.</string>
 </resources>

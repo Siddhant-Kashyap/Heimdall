@@ -19,6 +19,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,9 @@ class MainActivity : ComponentActivity() {
     fun request(permission: String) { asked = permission; ask.launch(permission) }
     fun requestOverlay() = startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
 
+    fun openAccessibility() = startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    fun openAppInfo() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+
     private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
     private fun allowed() = Allowed(
         has(Manifest.permission.RECORD_AUDIO), Settings.canDrawOverlays(this),
@@ -68,6 +72,9 @@ class MainActivity : ComponentActivity() {
                         settings -> "settings"
                         else -> "home"
                     }
+                    // While Glide works in other apps, the bubble is where it asks and where you stop it.
+                    val busy = app.look.mode == Mode.Thinking || app.look.mode == Mode.Listening
+                    LaunchedEffect(busy, Touch.on) { if (busy && Touch.on && !app.bubbleOn && can.overlay && can.mic) BubbleService.start(this@MainActivity) }
                     BackHandler(screen == "settings") { settings = false }
                     AnimatedContent(
                         screen, label = "screen",

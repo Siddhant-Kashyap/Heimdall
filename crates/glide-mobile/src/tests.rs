@@ -35,7 +35,7 @@ struct Phone(Mutex<Vec<String>>);
 impl PhoneTools for Phone {
     fn run(&self, name: String, args_json: String) -> ToolReply {
         self.0.lock().unwrap().push(format!("{name} {args_json}"));
-        ToolReply { text: "opened Maps".into(), is_error: false }
+        ToolReply { text: "opened Maps".into(), is_error: false, image: None }
     }
 }
 
