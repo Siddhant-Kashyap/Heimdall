@@ -5,7 +5,7 @@ mod barge;
 pub mod confirm;
 pub mod immersive;
 pub mod config;
-mod convo;
+use glide_shared::convo;
 pub mod paths;
 pub mod prompt;
 pub mod runtime;

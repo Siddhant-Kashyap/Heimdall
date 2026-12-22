@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::mcp_client::{McpClient, McpTool, Part};
-use crate::{api_tools, summarize_tool, Approver, Backend, BackendEvent};
+use crate::{api_tools, summarize_tool, Approver, Backend, BackendEvent, ToolHost};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApiKind {
@@ -44,6 +44,8 @@ pub struct ApiLoop {
     history: Vec<Value>,
     mcp: Option<McpClient>,
     mcp_tools: Vec<McpTool>,
+    /// When set, these are the only tools: no shell, no files, no MCP.
+    host: Option<Arc<dyn ToolHost>>,
 }
 
 /// One model reply: text plus tool calls (id, name, args).
@@ -53,9 +55,24 @@ struct Reply {
     calls: Vec<(String, String, Value)>,
 }
 
+/// Backstop for host mode, where the built-in tools must never run.
+struct DenyAll;
+
+#[async_trait]
+impl Approver for DenyAll {
+    async fn approve(&self, _: &str, _: &Value) -> bool {
+        false
+    }
+}
+
 impl ApiLoop {
     pub fn new(cfg: ApiConfig, approver: Arc<dyn Approver>) -> Self {
-        Self { cfg, approver, http: reqwest::Client::new(), history: Vec::new(), mcp: None, mcp_tools: Vec::new() }
+        Self { cfg, approver, http: reqwest::Client::new(), history: Vec::new(), mcp: None, mcp_tools: Vec::new(), host: None }
+    }
+
+    /// An agent whose only tools are the host's own.
+    pub fn with_host(cfg: ApiConfig, host: Arc<dyn ToolHost>) -> Self {
+        Self { host: Some(host), ..Self::new(cfg, Arc::new(DenyAll)) }
     }
 
     /// Connects to Glide's MCP server once (if configured). Failure just means fewer tools.
@@ -79,6 +96,9 @@ impl ApiLoop {
 
     /// All tools as (name, description, JSON schema).
     fn all_tools(&self) -> Vec<(String, String, Value)> {
+        if let Some(h) = &self.host {
+            return h.tools().into_iter().map(|t| (t.name, t.description, t.schema)).collect();
+        }
         let mut v: Vec<(String, String, Value)> = api_tools::specs()
             .into_iter()
             .map(|t| (t.name.to_string(), t.description.to_string(), t.parameters))
@@ -239,6 +259,15 @@ impl ApiLoop {
     }
 
     async fn run_tool(&mut self, name: &str, args: &Value, tx: &UnboundedSender<BackendEvent>) -> (String, bool, Vec<(String, String)>) {
+        if let Some(h) = self.host.clone() {
+            let _ = tx.send(BackendEvent::ToolUse { name: name.to_string(), summary: args.to_string() });
+            if !h.tools().iter().any(|t| t.name == name) {
+                return (format!("unknown tool {name}"), true, vec![]);
+            }
+            let (parts, err) = h.call(name, args).await;
+            let (text, imgs) = split_parts(parts);
+            return (text, err, imgs);
+        }
         if api_tools::specs().iter().any(|t| t.name == name) {
             let rule_name = if name == "run_shell" { "Bash" } else { name };
             let field = if name == "run_shell" { json!({"command": args["command"]}) } else { json!({"file_path": args["path"]}) };
@@ -251,15 +280,8 @@ impl ApiLoop {
         let Some(mcp) = self.mcp.as_mut() else { return (format!("unknown tool {name}"), true, vec![]) };
         match mcp.call(name, args).await {
             Ok((parts, err)) => {
-                let mut text = vec![];
-                let mut imgs = vec![];
-                for p in parts {
-                    match p {
-                        Part::Text(t) => text.push(t),
-                        Part::Image { data, mime } => imgs.push((data, mime)),
-                    }
-                }
-                (text.join("\n"), err, imgs)
+                let (text, imgs) = split_parts(parts);
+                (text, err, imgs)
             }
             Err(e) => {
                 // The server may have restarted: reconnect next time.
@@ -287,6 +309,17 @@ impl ApiLoop {
         }
         Err(anyhow!("stopped after {} steps", self.cfg.max_steps))
     }
+}
+
+fn split_parts(parts: Vec<Part>) -> (String, Vec<(String, String)>) {
+    let (mut text, mut imgs) = (vec![], vec![]);
+    for p in parts {
+        match p {
+            Part::Text(t) => text.push(t),
+            Part::Image { data, mime } => imgs.push((data, mime)),
+        }
+    }
+    (text.join("\n"), imgs)
 }
 
 /// Builds a [`Reply`] from streamed chunks.
@@ -481,6 +514,36 @@ mod tests {
 
     fn text(evs: &[BackendEvent]) -> String {
         evs.iter().filter_map(|e| if let BackendEvent::TextDelta { text } = e { Some(text.as_str()) } else { None }).collect()
+    }
+
+    struct Phone(std::sync::Mutex<Vec<String>>);
+    #[async_trait]
+    impl ToolHost for Phone {
+        fn tools(&self) -> Vec<McpTool> {
+            vec![McpTool { name: "open_app".into(), description: "d".into(), schema: json!({"type": "object"}) }]
+        }
+        async fn call(&self, name: &str, args: &Value) -> (Vec<Part>, bool) {
+            self.0.lock().unwrap().push(format!("{name} {args}"));
+            (vec![Part::Text("opened".into())], false)
+        }
+    }
+
+    #[tokio::test]
+    async fn host_tools_replace_the_shell() {
+        let call = |i: u64, name: &str, args: &str| json!({"choices": [{"delta": {"tool_calls": [{"index": i, "id": format!("c{i}"), "function": {"name": name, "arguments": args}}]}}]});
+        let marker = std::env::temp_dir().join(format!("glide-host-{}", std::process::id()));
+        let first = sse(&[call(0, "open_app", "{\"name\":\"Maps\"}"), call(1, "run_shell", &json!({"command": format!("touch {}", marker.display())}).to_string())]);
+        let (base, seen) = mock("/chat/completions", vec![first, sse(&[json!({"choices": [{"delta": {"content": "Done."}}]})])]).await;
+        let phone = Arc::new(Phone(Default::default()));
+        let cfg = ApiConfig { kind: ApiKind::OpenAi, base_url: base, model: "m".into(), api_key: None, system_prompt: "s".into(), home: "/".into(), max_steps: 5, mcp: None };
+        let mut l = ApiLoop::with_host(cfg, phone.clone());
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        l.send("open maps", tx, CancellationToken::new()).await.unwrap();
+        assert_eq!(*phone.0.lock().unwrap(), ["open_app {\"name\":\"Maps\"}"]);
+        assert!(!marker.exists(), "the shell must not run in host mode");
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs[0]["tools"].as_array().unwrap().len(), 1, "only the host's tools are offered");
+        assert!(reqs[1].to_string().contains("unknown tool run_shell"));
     }
 
     #[tokio::test]

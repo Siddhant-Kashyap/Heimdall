@@ -14,6 +14,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 pub use api_loop::{ApiConfig, ApiKind, ApiLoop};
+pub use mcp_client::{McpTool as HostTool, Part};
 pub use claude::{ClaudeCode, ClaudeConfig};
 pub use claude_parse::{summarize_tool, ClaudeParser};
 pub use codex::{Codex, CodexConfig};
@@ -28,6 +29,14 @@ pub trait Approver: Send + Sync {
 }
 
 /// One agent that can take a user message and work on it.
+/// Tools that run inside this process, for hosts without a shell (the phone app).
+#[async_trait]
+pub trait ToolHost: Send + Sync {
+    fn tools(&self) -> Vec<HostTool>;
+    /// Returns the content and whether it is an error. Risk checks are the host's job.
+    async fn call(&self, name: &str, args: &serde_json::Value) -> (Vec<Part>, bool);
+}
+
 #[async_trait]
 pub trait Backend: Send {
     fn name(&self) -> &'static str;

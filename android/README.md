@@ -1,0 +1,18 @@
+# Glide for Android (early)
+
+A floating bubble you can talk to over any app. Android 12 or newer.
+
+It can open apps and web pages, start directions, set alarms and timers, control media, look up contacts, and prepare calls, texts and emails. You always press the final Call or Send button yourself. It uses your own API key: Anthropic, OpenAI, OpenRouter, or any OpenAI-compatible address.
+
+## Build
+
+Needs Android Studio's SDK (platform 36), NDK 27, Rust, and Java 17 or newer.
+
+```sh
+export ANDROID_HOME=~/Android/Sdk
+./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest      # tests
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+The conversation runs in Rust (`../crates/glide-mobile`); `build-rust.sh` compiles it and generates the Kotlin bindings as part of the Gradle build. The design is in `../docs/superpowers/specs/2026-12-22-glide-android-design.md`.

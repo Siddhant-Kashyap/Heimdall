@@ -11,14 +11,14 @@ struct Turn {
 }
 
 #[derive(Default)]
-pub(crate) struct Convo {
+pub struct Convo {
     last: Option<Turn>,
     /// Interrupted turns since the last one that finished, oldest first.
     carry: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Cut {
+pub enum Cut {
     /// The user started talking.
     Interrupted,
     /// The user asked Glide to stop.
@@ -107,7 +107,7 @@ impl Convo {
 
 /// Drops Glide's own words from the front of `heard` ("Once there was wait, stop that" →
 /// "wait, stop that"), when at least three in a row match what it was just saying.
-pub(crate) fn without_echo<'a>(heard: &'a str, spoken: &str) -> &'a str {
+pub fn without_echo<'a>(heard: &'a str, spoken: &str) -> &'a str {
     let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     let s: Vec<String> = spoken.split_whitespace().map(norm).collect();
     let h: Vec<&str> = heard.split_whitespace().collect();
@@ -121,7 +121,7 @@ pub(crate) fn without_echo<'a>(heard: &'a str, spoken: &str) -> &'a str {
 }
 
 /// True if `heard` is just Glide's own recent speech picked up by the microphone.
-pub(crate) fn is_echo(heard: &str, spoken: &str) -> bool {
+pub fn is_echo(heard: &str, spoken: &str) -> bool {
     let words = |s: &str| -> Vec<String> {
         s.to_lowercase()
             .split(|c: char| !(c.is_alphanumeric() || c == '\''))

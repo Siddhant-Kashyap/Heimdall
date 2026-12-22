@@ -1,6 +1,6 @@
 # Glide for Android: design
 
-Status: draft for review. Supersedes the "Android: Tauri 2 mobile, Moonshine" note in `2026-12-18-glide-design.md`.
+Status: approved 2026-12-22. **The `full` build (GitHub APK) comes first; the `play` build is on hold.** Sections about `play` stay as the record of how it would be added: screen control lives in its own module so that a build without it remains possible. Supersedes the "Android: Tauri 2 mobile, Moonshine" note in `2026-12-18-glide-design.md`.
 
 ## 1. Goal
 
@@ -125,16 +125,17 @@ The accessibility tree comes first, as numbered elements like the laptop's `read
 
 Each step ends with something usable, and gets its own plan.
 
-1. **It talks:** app, bubble, voice, API key, app actions. `play` build.
-2. **It links:** pairing, laptop's Claude, laptop control from the phone.
-3. **It points:** screen capture and pointer.
-4. **It taps:** `full` build.
-5. **It works offline:** small phone model.
-6. **Release:** listing, relay choice, declarations, signed builds.
+1. **It talks:** app, bubble, voice, API key, app actions.
+2. **It taps:** accessibility service, screen reading, real taps.
+3. **It links:** pairing, laptop's Claude, laptop control from the phone.
+4. **It works offline:** small phone model.
+5. **Release:** signed APK on GitHub, install guide, website section.
+
+On hold: the `play` build (pointer, declarations, listing).
 
 ## 12. To prove first
 
 - **Microphone from the bubble.** Android limits microphone use by apps in the background. Step 1 starts with a small test: a foreground service started while the app is visible. Fallback: a bubble tap opens a transparent screen that listens.
-- **Pointing accuracy.** Step 3 starts by measuring how often each model points at the right button on 20 screens. Below 85%, we rethink before building the overlay.
+- **Pointing accuracy.** If the `play` build resumes, it starts by measuring how often each model points at the right button on 20 screens. Below 85%, we rethink before building the overlay.
 - **iroh on mobile data,** including battery cost while idle. Fallback: connect only when the bubble is tapped.
-- **Phone model quality.** Step 5 is dropped if it cannot pick the right app action at least 9 times in 10.
+- **Phone model quality.** Step 4 is dropped if it cannot pick the right app action at least 9 times in 10.

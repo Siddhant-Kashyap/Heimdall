@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/glide-backends", "crates/glide-voice", "crates/glide-mcp", "crates/glide-core", "cli"]
+members = ["crates/glide-shared", "crates/glide-mobile", "crates/glide-backends", "crates/glide-voice", "crates/glide-mcp", "crates/glide-core", "cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,6 +20,7 @@ toml = "0.8"
 dirs = "6"
 clap = { version = "4", features = ["derive"] }
 rodio = { version = "0.20", default-features = false, features = ["symphonia-mp3"] }
+glide-shared = { path = "crates/glide-shared" }
 glide-backends = { path = "crates/glide-backends" }
 glide-voice = { path = "crates/glide-voice" }
 glide-core = { path = "crates/glide-core" }
