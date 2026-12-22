@@ -17,6 +17,16 @@ Glide is a fast, open-source voice layer written in Rust. It ships no model of i
 - **Immersive mode:** Shift+Super+I opens a full-screen camera view with your apps floating as orbs. Pinch one to grab it, drag it, then spread your fingers to open it. Opening an app keeps hand control running on the desktop: pinch a window to move it, pinch with both hands to resize it, drop it on Minimize / Close / Maximize. Both open palms bring the launcher back; Shift+Super+I again (from the launcher) turns hand control off. Hand tracking (MediaPipe) runs on your machine; the camera never leaves it.
 - **The notch:** a small island under the GNOME top bar that shows Glide listening (live waveform), thinking, speaking or asking.
 
+## Glide on your Android phone (early test version)
+
+<img src="site/img/android-qr.png" width="200" alt="QR code that downloads Glide for Android">
+
+1. Scan the code with your phone's camera, or [download the app](https://github.com/Siddhant-Kashyap/Heimdall/releases/latest/download/glide-android.apk).
+2. Open the downloaded file. Android asks you to allow installs from your browser, because the app isn't from the Play Store. Allow it, then tap **Install**.
+3. Open Glide and follow the steps. You need Android 12 or newer and your own API key (Anthropic, OpenAI or OpenRouter). The service charges you for use.
+
+Tap the floating orb and say "open YouTube", "set a timer for 5 minutes" or "text Maya I'm late". You always press the final Send or Call button. To build it yourself, see [android/README.md](android/README.md).
+
 ## Install and run
 
 ### What you need
@@ -140,7 +150,7 @@ sites = [{ name = "X", url = "https://x.com", glyph = "𝕏" }, { name = "YouTub
 
 ## Status
 
-Linux (GNOME, Wayland) works today. Planned next: a desktop app for settings and history, then macOS and Android.
+Linux (GNOME, Wayland) works today. Planned next: a desktop app for settings and history, then macOS. An early Android app is available; next it learns to use the screen and to link with your computer.
 
 Tests: `cargo test --workspace` and `node immersive/gestures.test.mjs`. The design is in `docs/superpowers/specs/`.
 

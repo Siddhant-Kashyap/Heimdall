@@ -47,6 +47,8 @@ class Session(
     private val brain: () -> Brain?,
     private val show: (Look) -> Unit,
     private val level: (Float) -> Unit = {},
+    /** The conversation as it happens: whole requests, and replies one sentence at a time. */
+    private val said: (byUser: Boolean, text: String) -> Unit = { _, _ -> },
 ) {
     private var turn = 0L
     private var replying = false          // the AI has not finished this turn
@@ -118,6 +120,7 @@ class Session(
         voice.stop()                      // forget what was spoken before this turn
         reply = ""
         replying = true
+        said(true, text)
         set(Mode.Thinking, "“$text”", "Thinking…")
         turn = b.ask(text)
     }
@@ -136,6 +139,7 @@ class Session(
             is BrainEvent.Activity -> set(look.mode, look.text, e.text)
             is BrainEvent.Sentence -> {
                 reply = "$reply ${e.text}".trim()
+                said(false, e.text)
                 voice.say(e.text)
                 set(Mode.Speaking, reply)
             }

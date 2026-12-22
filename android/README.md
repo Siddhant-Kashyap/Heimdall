@@ -16,3 +16,5 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 The conversation runs in Rust (`../crates/glide-mobile`); `build-rust.sh` compiles it and generates the Kotlin bindings as part of the Gradle build. The design is in `../docs/superpowers/specs/2026-12-22-glide-android-design.md`.
+
+Release builds are signed when `~/.local/share/glide-signing/keystore.properties` exists (or the file named by `GLIDE_SIGNING`). Without it, `assembleRelease` makes an unsigned APK.

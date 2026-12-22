@@ -22,7 +22,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="panel">
   <a class="name" href="#top">Glide</a>
-  <nav><a class="wide" href="#hands">Hand gestures</a><a class="wide" href="#privacy">Privacy</a><a href="#install">Install</a><a href="https://github.com/Siddhant-Kashyap/Heimdall">GitHub</a></nav>
+  <nav><a class="wide" href="#hands">Hand gestures</a><a class="wide" href="#privacy">Privacy</a><a href="#android">Android</a><a href="#install">Install</a><a href="https://github.com/Siddhant-Kashyap/Heimdall">GitHub</a></nav>
 </header>
 <div class="notch" aria-hidden="true" data-state="listening">
   <i class="orb"></i><span class="bars"></span>
@@ -80,6 +80,22 @@
   </dl>
 </section>
 
+<section class="android" id="android">
+  <h2>Take it with you on Android</h2>
+  <p class="sub">A small orb floats over your apps. Tap it and ask: open an app, get directions, set a timer, write a text. You always press Send or Call yourself.</p>
+  <div class="phones">
+    <img src="img/phone-home.webp" width="540" height="1200" loading="lazy" alt="Glide’s home screen on a phone: a glowing orb and the words What can I do?">
+    <img src="img/phone-talk.webp" width="540" height="1200" loading="lazy" alt="A conversation with Glide on a phone">
+    <img src="img/phone-bubble.webp" width="540" height="1200" loading="lazy" alt="The Glide orb floating over the Android home screen, listening">
+  </div>
+  <div class="get">
+    <a href="https://github.com/Siddhant-Kashyap/Heimdall/releases/latest/download/glide-android.apk"><img src="img/android-qr.svg" width="220" height="220" alt="QR code that downloads Glide for Android"></a>
+    <div><h3>Scan to install</h3><p>Point your phone’s camera at the code, open the download and allow the install when Android asks. You need Android 12 or newer and an API key from Anthropic, OpenAI or OpenRouter.</p>
+    <p>This is a first test version, so expect rough edges.</p>
+    <p class="cta"><a class="btn" href="https://github.com/Siddhant-Kashyap/Heimdall/releases/latest/download/glide-android.apk">Download for Android</a></p></div>
+  </div>
+</section>
+
 <section class="privacy" id="privacy">
   <h2>What stays on your computer</h2>
   <div class="cols">
@@ -89,7 +105,7 @@
 </section>
 
 <section class="install" id="install">
-  <h2>Install it</h2>
+  <h2>Install it on Linux</h2>
   <p class="sub">You need Linux with GNOME 45 or newer on Wayland, a microphone, Rust, uv and one AI agent. The <a href="https://github.com/Siddhant-Kashyap/Heimdall#install-and-run">full guide</a> covers each of them step by step.</p>
   <div class="term"><button type="button" id="copy">Copy</button><pre><code>git clone https://github.com/Siddhant-Kashyap/Heimdall.git
 cd Heimdall
@@ -99,7 +115,7 @@ cargo build --release
   <p class="sub">Log out and back in, press <kbd>Super</kbd>+<kbd>G</kbd>, and say something. It’s early software, so please <a href="https://github.com/Siddhant-Kashyap/Heimdall/issues">report what breaks</a>.</p>
 </section>
 </main>
-<footer><p>Free and open source under the MIT license. Written in Rust. Mac and Android are planned.</p><p>The screenshots show Glide’s real interface, with sample files, sample requests and simulated hands.</p></footer>
+<footer><p>Free and open source under the MIT license. Written in Rust. An early Android app is out, and Mac is planned.</p><p>The screenshots show Glide’s real interface, with sample files, sample requests and simulated hands.</p></footer>
 <script src="site.js"></script>
 </body>
 </html>

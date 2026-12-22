@@ -4,12 +4,17 @@ import android.app.Application
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.glide_mobile.AiSettings
 import uniffi.glide_mobile.Assistant
 import uniffi.glide_mobile.Event
 import uniffi.glide_mobile.Listener
+
+/** One side of the conversation, for the screen. */
+data class Line(val byUser: Boolean, val text: String)
 
 /** Holds the one conversation, shared by the bubble and the app's screen. */
 class GlideApp : Application() {
@@ -21,6 +26,10 @@ class GlideApp : Application() {
 
     var look by mutableStateOf(Look())
         private set
+    var micLevel by mutableFloatStateOf(0f)
+        private set
+    /** Kept in memory only; gone when the app is closed. */
+    val lines = mutableStateListOf<Line>()
     var bubbleOn by mutableStateOf(false)
     /** The bubble, while it is on screen. */
     var onLook: ((Look) -> Unit)? = null
@@ -32,7 +41,19 @@ class GlideApp : Application() {
     override fun onCreate() {
         super.onCreate()
         store = AiStore(this)
-        session = Session(AndroidEars(this), AndroidVoice(this), ::currentBrain, { look = it; onLook?.invoke(it) }, { onLevel?.invoke(it) })
+        session = Session(AndroidEars(this), AndroidVoice(this), ::currentBrain, { look = it; onLook?.invoke(it) }, { micLevel = it; onLevel?.invoke(it) }, ::addLine)
+    }
+
+    private fun addLine(byUser: Boolean, text: String) {
+        val last = lines.lastOrNull()
+        if (!byUser && last != null && !last.byUser) lines[lines.lastIndex] = Line(false, "${last.text} $text")
+        else lines += Line(byUser, text)
+    }
+
+    fun forget() {
+        session.stop()
+        brain?.reset()
+        lines.clear()
     }
 
     /** The AI for the current settings, or null if they are incomplete. */

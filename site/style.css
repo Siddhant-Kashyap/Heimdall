@@ -69,7 +69,11 @@ pre{overflow-x:auto;padding:28px;line-height:1.9;font-size:1.02rem}
 #copy{position:absolute;right:14px;top:14px;font:600 14px Instrument,sans-serif;color:var(--ink);background:#23232c;border:0;border-radius:999px;padding:7px 16px;cursor:pointer}#copy:hover{background:#3a3a48}
 kbd{background:var(--lift);border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:var(--ink)}
 footer{max-width:1160px;margin:clamp(72px,10vw,130px) auto 0;padding:28px 24px 48px;border-top:1px solid var(--line);color:var(--soft);font-size:15px;display:grid;gap:6px}
+.phones{display:grid;grid-template-columns:repeat(3,1fr);gap:32px;margin-top:48px}.phones img{display:block;width:100%;height:auto;border-radius:28px;border:1px solid var(--line)}
+.get{display:flex;gap:44px;align-items:center;margin-top:52px}.get img{display:block;border-radius:18px;flex:none}.get p{color:var(--soft);margin-top:10px;max-width:56ch}.get .cta{margin-top:22px;justify-content:flex-start;text-align:left}
+
 @media(max-width:760px){
+ .phones{grid-template-columns:repeat(3,72%);gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px}.phones img{scroll-snap-align:center}.get{flex-direction:column;align-items:flex-start;gap:26px}
  .wide{display:none}.talk ol,.pair,.cols,.interrupt,dl div{grid-template-columns:1fr}.interrupt .chat{grid-column:auto;grid-row:auto;margin:18px 0 6px}
  .cols{gap:36px}pre{padding:64px 18px 22px;font-size:.86rem}.text{white-space:normal}.hero>.shot{border-radius:10px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}

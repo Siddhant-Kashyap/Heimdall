@@ -38,7 +38,8 @@ class SessionTest {
     private val voice = FakeVoice()
     private val brain = FakeBrain()
     private var configured = true
-    private val s = Session(ears, voice, { brain.takeIf { configured } }, {})
+    private val talk = mutableListOf<String>()
+    private val s = Session(ears, voice, { brain.takeIf { configured } }, {}, said = { me, t -> talk += (if (me) "me: " else "glide: ") + t })
 
     @Test fun `a full exchange`() {
         s.tap()
@@ -55,6 +56,7 @@ class SessionTest {
         voice.quiet()
         assertEquals(Mode.Idle, s.look.mode)
         assertEquals(listOf("ask open maps"), brain.log)
+        assertEquals(listOf("me: open maps", "glide: Maps is open."), talk)
     }
 
     @Test fun `a pause in speech is not the end while the AI is still writing`() {

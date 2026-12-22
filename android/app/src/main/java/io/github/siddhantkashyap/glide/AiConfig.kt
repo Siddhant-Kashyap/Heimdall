@@ -10,11 +10,11 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-enum class Provider(val label: String, val baseUrl: String, val model: String) {
-    Anthropic("Anthropic", "https://api.anthropic.com", "claude-haiku-5-5"),
-    OpenAI("OpenAI", "https://api.openai.com/v1", ""),
-    OpenRouter("OpenRouter", "https://openrouter.ai/api/v1", ""),
-    Other("Other (OpenAI-compatible)", "", ""),
+enum class Provider(val label: String, val baseUrl: String, val model: String, val keyPage: String?) {
+    Anthropic("Anthropic", "https://api.anthropic.com", "claude-haiku-5-5", "https://console.anthropic.com/settings/keys"),
+    OpenAI("OpenAI", "https://api.openai.com/v1", "", "https://platform.openai.com/api-keys"),
+    OpenRouter("OpenRouter", "https://openrouter.ai/api/v1", "", "https://openrouter.ai/keys"),
+    Other("Other", "", "", null),
 }
 
 data class AiConfig(val provider: Provider, val baseUrl: String, val model: String, val key: String) {

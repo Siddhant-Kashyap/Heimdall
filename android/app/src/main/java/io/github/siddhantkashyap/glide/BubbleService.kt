@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
@@ -39,7 +38,10 @@ class BubbleService : Service() {
     private lateinit var sub: TextView
     private lateinit var orbAt: LayoutParams
     private lateinit var cardAt: LayoutParams
-    private val hide = Runnable { card?.visibility = View.GONE }
+    private val hide = Runnable {
+        val c = card ?: return@Runnable
+        c.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(160).withEndAction { c.visibility = View.GONE }
+    }
 
     private fun dp(v: Number) = (v.toFloat() * resources.displayMetrics.density).toInt()
     private val screen get() = wm.maximumWindowMetrics.bounds
@@ -81,7 +83,7 @@ class BubbleService : Service() {
         wm = getSystemService(WindowManager::class.java)
         val size = dp(ORB)
         orbAt = window(size, size).apply {
-            x = screen.width() - size
+            x = screen.width() - size + dp(TUCK)
             y = (screen.height() * 0.6f).toInt()
         }
         orb = OrbView(this).also {
@@ -91,13 +93,13 @@ class BubbleService : Service() {
         }
 
         main = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 16f; maxLines = 6; ellipsize = TextUtils.TruncateAt.START
+            setTextColor(0xFFEEF0FB.toInt()); textSize = 16.5f; setLineSpacing(0f, 1.12f); maxLines = 6; typeface = resources.getFont(R.font.instrument); fontVariationSettings = "'wght' 500"; ellipsize = TextUtils.TruncateAt.START
         }
-        sub = TextView(this).apply { setTextColor(0xFF9B9BA6.toInt()); textSize = 13f; maxLines = 2 }
+        sub = TextView(this).apply { setTextColor(0xFFA9B0D3.toInt()); textSize = 13.5f; maxLines = 2; typeface = resources.getFont(R.font.instrument) }
         card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(13))
-            background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(22).toFloat(); setStroke(dp(1), 0x33A090FF) }
+            setPadding(dp(19), dp(13), dp(19), dp(14))
+            background = GradientDrawable().apply { colors = intArrayOf(0xF5181D3E.toInt(), 0xF50A0D20.toInt()); cornerRadius = dp(24).toFloat(); setStroke(dp(1), 0x33C8D0FF) }
             addView(main); addView(sub)
             visibility = View.GONE
             setOnClickListener { app.session.tap() }
@@ -124,7 +126,12 @@ class BubbleService : Service() {
         main.text = l.text.takeLast(260)
         sub.text = l.detail
         sub.visibility = if (l.detail.isEmpty()) View.GONE else View.VISIBLE
-        c.visibility = View.VISIBLE
+        c.animate().cancel()
+        if (c.visibility != View.VISIBLE) {
+            c.visibility = View.VISIBLE
+            c.alpha = 0f; c.scaleX = 0.92f; c.scaleY = 0.92f
+        }
+        c.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).withEndAction(null)
         main.maxWidth = minOf(dp(300), screen.width() - dp(ORB + 60))
         placeCard()
     }
@@ -136,7 +143,9 @@ class BubbleService : Service() {
         val w = c.measuredWidth
         val h = c.measuredHeight
         val left = orbAt.x + dp(ORB) / 2 > screen.width() / 2
-        cardAt.x = if (left) orbAt.x - w - dp(2) else orbAt.x + dp(ORB) + dp(2)
+        c.pivotX = if (left) w.toFloat() else 0f     // grow out of the bubble
+        c.pivotY = h / 2f
+        cardAt.x = if (left) orbAt.x - w + dp(6) else orbAt.x + dp(ORB) - dp(6)
         cardAt.y = (orbAt.y + (dp(ORB) - h) / 2).coerceIn(dp(40), maxOf(dp(40), screen.height() - h - dp(60)))
         wm.updateViewLayout(c, cardAt)
     }
@@ -168,7 +177,7 @@ class BubbleService : Service() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.removeCallbacks(hold)
-                    if (moved) moveTo(if (orbAt.x + v.width / 2 < screen.width() / 2) 0 else screen.width() - v.width, orbAt.y)
+                    if (moved) moveTo(if (orbAt.x + v.width / 2 < screen.width() / 2) -dp(TUCK) else Int.MAX_VALUE / 2, orbAt.y)
                     else if (!held && e.action == MotionEvent.ACTION_UP) v.performClick()
                 }
             }
@@ -178,7 +187,7 @@ class BubbleService : Service() {
 
     private fun moveTo(x: Int, y: Int) {
         val o = orb ?: return
-        orbAt.x = x.coerceIn(0, maxOf(0, screen.width() - dp(ORB)))
+        orbAt.x = x.coerceIn(-dp(TUCK), maxOf(0, screen.width() - dp(ORB) + dp(TUCK)))
         orbAt.y = y.coerceIn(dp(30), maxOf(dp(30), screen.height() - dp(ORB + 50)))
         wm.updateViewLayout(o, orbAt)
         if (card?.visibility == View.VISIBLE) placeCard()
@@ -186,7 +195,7 @@ class BubbleService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (orb != null) moveTo(if (abs(orbAt.x) < dp(ORB)) 0 else Int.MAX_VALUE / 2, orbAt.y)
+        if (orb != null) moveTo(if (abs(orbAt.x) < dp(ORB)) -dp(TUCK) else Int.MAX_VALUE / 2, orbAt.y)
     }
 
     override fun onDestroy() {
@@ -201,7 +210,9 @@ class BubbleService : Service() {
     }
 
     companion object {
-        private const val ORB = 68
+        private const val ORB = 88
+        /** The window is bigger than the ball, to leave room for its glow. */
+        private const val TUCK = 10
         private const val CLOSE = "close"
         fun start(ctx: Context) = ctx.startForegroundService(Intent(ctx, BubbleService::class.java))
         fun stop(ctx: Context) = ctx.stopService(Intent(ctx, BubbleService::class.java))
