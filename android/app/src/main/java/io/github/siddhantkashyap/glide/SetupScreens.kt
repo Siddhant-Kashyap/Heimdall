@@ -170,6 +170,11 @@ fun SettingsScreen(can: Allowed, ai: AiConfig, app: GlideApp, act: MainActivity,
         if (Touch.on) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Filled.Check, null, tint = Cyan)
             Text("Glide can read the screen, tap and type for you", color = Soft)
+        } else if (!app.canUseApps) {
+            val links = LocalUriHandler.current
+            Text("This version opens apps and fills in messages, and you press the last button. It can’t read or tap inside other apps.", color = Soft)
+            Text("The full version can. It installs with a USB cable, because Google Play Protect may block it as a download.", color = Soft)
+            OutlinedButton({ links.openUri("https://github.com/Siddhant-Kashyap/Heimdall#let-it-use-your-apps") }, shape = CircleShape) { Text("How to get it", color = Ink) }
         } else {
             Text("Let Glide work inside your other apps: read an email, reply to a chat, order food.", color = Soft)
             Text("While it works on something you asked for, what is on the screen goes to your AI. It asks before it sends, pays, calls or deletes. It never types passwords.", color = Soft)

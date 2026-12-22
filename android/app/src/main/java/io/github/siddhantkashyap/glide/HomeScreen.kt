@@ -114,7 +114,7 @@ private fun Hello(app: GlideApp, look: Look, tap: () -> Unit, openSettings: () -
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     AnimatedVisibility(look.mode == Mode.Idle && !typing) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!Touch.on) Text(
+            if (!Touch.on && app.canUseApps) Text(
                 "Let Glide use your apps  ›", Modifier.clip(CircleShape).background(Color(0x269FF3FF)).border(1.dp, Color(0x809FF3FF), CircleShape)
                     .clickable(role = Role.Button, onClick = openSettings).padding(horizontal = 20.dp, vertical = 12.dp),
                 style = MaterialTheme.typography.bodyMedium, color = Cyan,

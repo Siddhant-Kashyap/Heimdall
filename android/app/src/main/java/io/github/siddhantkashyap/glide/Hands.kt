@@ -48,7 +48,8 @@ class Hands(private val ctx: Context, private val me: Owner) {
     fun begin() { typed = ""; blind.clear(); shot = null }
 
     private fun touch() = Touch.now ?: throw Refused(
-        "Screen control is off, so Glide can't see or tap in other apps yet. The user can turn it on in the Glide app: Settings, then Use my apps.",
+        if (!(ctx.applicationContext as GlideApp).canUseApps) "This version of Glide can't see or tap in other apps. Open the right app and tell the user what to do there. The full version can do it; Glide's settings say how to get it."
+        else "Screen control is off, so Glide can't see or tap in other apps yet. The user can turn it on in the Glide app: Settings, then Use my apps.",
     )
 
     fun run(name: String, a: JSONObject): Shown {

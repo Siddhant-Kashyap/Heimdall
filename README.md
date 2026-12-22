@@ -28,7 +28,7 @@ Glide is a fast, open-source voice layer written in Rust. It ships no model of i
    - **My laptop:** no API key needed. Glide on your computer does the thinking with the agent you already use there. See [Pair your phone](#pair-your-phone).
    - **An API key** from Anthropic, OpenAI or OpenRouter. The service charges you for use.
 
-Tap the floating orb and say "open YouTube", "set a timer for 5 minutes" or "text Maya I'm late". Turn on [Use my apps](#let-it-use-your-apps) and it can work inside your other apps too. To build it yourself, see [android/README.md](android/README.md).
+Tap the floating orb and say "open YouTube", "set a timer for 5 minutes" or "text Maya I'm late". You press the final Send or Call button. The [full version](#let-it-use-your-apps) can also work inside your other apps. To build it yourself, see [android/README.md](android/README.md).
 
 ### Pair your phone
 
@@ -47,6 +47,10 @@ The two connect directly when they can, using [iroh](https://www.iroh.computer).
 ### Let it use your apps
 
 With this on, Glide reads the screen, taps, types and scrolls for you, so you can say "read my latest email" or "reply to Maya: see you at 1".
+
+This needs the **full version**. The normal download leaves it out, because Google Play Protect may block browser downloads that ask for Android's Accessibility permission; scam apps abuse it.
+
+Build the full version and install it with a USB cable, over the normal one (see [android/README.md](android/README.md)). Turn on **USB debugging** on the phone first, and off again afterwards. Play Protect may still object; the decision is Google's.
 
 1. In the Glide app, open **Settings**, find **Use my apps** and tap **Open Accessibility**. Turn on Glide there.
 2. If Android says "Restricted setting": tap **Open App info** in Glide, then **⋮** at the top right, then **Allow restricted settings**. Do step 1 again.

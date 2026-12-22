@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.siddhantkashyap.glide"
         minSdk = 31
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -41,6 +41,12 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }
+    }
+    // standard: what the QR code gives. full: adds screen control, see src/full.
+    flavorDimensions += "reach"
+    productFlavors {
+        create("standard") { dimension = "reach"; isDefault = true }
+        create("full") { dimension = "reach"; versionNameSuffix = "-full" }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

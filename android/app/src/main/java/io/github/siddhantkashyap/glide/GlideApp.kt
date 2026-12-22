@@ -1,6 +1,8 @@
 package io.github.siddhantkashyap.glide
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Application
+import android.content.Intent
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -47,6 +49,10 @@ class GlideApp : Application(), Owner {
     var onAside: ((Boolean, Rect?) -> Boolean)? = null
     /** A finger is on the bubble: the user may be about to stop Glide, so do nothing. */
     @Volatile var touching = false
+    /** Only the full version declares the accessibility service. */
+    val canUseApps by lazy {
+        packageManager.queryIntentServices(Intent(AccessibilityService.SERVICE_INTERFACE).setPackage(packageName), 0).isNotEmpty()
+    }
     /** Screen control was turned on or off. */
     var onTouchChange: (() -> Unit)? = null
     private val tools by lazy { PhoneActions(this, this) }
