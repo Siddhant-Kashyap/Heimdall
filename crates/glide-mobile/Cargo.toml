@@ -19,11 +19,15 @@ bindgen = ["uniffi/cli"]
 [dependencies]
 glide-shared.workspace = true
 glide-backends.workspace = true
+glide-link.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
 uniffi = "0.33"
+
+[target.'cfg(target_os = "android")'.dependencies]
+tracing-subscriber.workspace = true
 
 [dev-dependencies]
 axum = "0.8"

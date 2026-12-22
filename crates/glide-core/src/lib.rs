@@ -7,6 +7,7 @@ pub mod immersive;
 pub mod config;
 use glide_shared::convo;
 pub mod paths;
+pub mod phone;
 pub mod prompt;
 pub mod runtime;
 pub mod shell;
@@ -31,61 +32,7 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
         &paths::runtime_dir().join(format!("glide-mcp-{}.json", std::process::id())),
         &mcp.claude_config().to_string(),
     )?;
-    let approver: Arc<dyn glide_backends::Approver> =
-        Arc::new(confirm::RuleApprover { rules: glide_mcp::Rules::new(paths::home()), host: host.clone() });
-    let backend: Box<dyn glide_backends::Backend> = match cfg.backend.active.as_str() {
-        "claude" => Box::new(ClaudeCode::new(ClaudeConfig {
-            bin: cfg.backend.claude.bin.clone(),
-            model: cfg.backend.claude.model.clone(),
-            effort: cfg.backend.claude.effort.clone(),
-            allowed_tools: prompt::ALLOWED_TOOLS.iter().map(|s| s.to_string()).collect(),
-            append_system_prompt: prompt::VOICE_PROMPT.to_string(),
-            cwd: paths::home(),
-            extra_args: vec![],
-            mcp_config: Some(mcp_config),
-            permission_tool: Some(prompt::PERMISSION_TOOL.to_string()),
-        })),
-        "codex" => Box::new(Codex::new(
-            CodexConfig {
-                bin: cfg.backend.codex.bin.clone(),
-                model: cfg.backend.codex.model.clone(),
-                effort: cfg.backend.codex.effort.clone(),
-                developer_instructions: prompt::VOICE_PROMPT.to_string(),
-                cwd: paths::home(),
-                mcp: Some((mcp.url.clone(), mcp.token.clone())),
-            },
-            approver.clone(),
-        )),
-        "api" => {
-            let a = &cfg.backend.api;
-            let kind = match a.kind.as_str() {
-                "anthropic" => ApiKind::Anthropic,
-                "openai" | "" => ApiKind::OpenAi,
-                other => anyhow::bail!("unknown api kind `{other}` (choose: openai, anthropic)"),
-            };
-            let api_key = if a.api_key_env.is_empty() {
-                None
-            } else {
-                Some(std::env::var(&a.api_key_env).map_err(|_| {
-                    anyhow::anyhow!("environment variable {} (the API key) is not set", a.api_key_env)
-                })?)
-            };
-            Box::new(ApiLoop::new(
-                ApiConfig {
-                    kind,
-                    base_url: a.base_url.clone(),
-                    model: a.model.clone(),
-                    api_key,
-                    system_prompt: prompt::VOICE_PROMPT.to_string(),
-                    home: paths::home(),
-                    max_steps: a.max_steps,
-                    mcp: Some((mcp.url.clone(), mcp.token.clone())),
-                },
-                approver.clone(),
-            ))
-        }
-        other => anyhow::bail!("unknown backend `{other}` (choose: claude, codex, api)"),
-    };
+    let backend = make_backend(cfg, &mcp, &mcp_config, host.clone(), prompt::VOICE_PROMPT, &[])?;
     let tts = Tts::start(TtsConfig {
         python: cfg.tts_python(),
         worker_path: paths::data_dir().join("tts_worker.py"),
@@ -114,6 +61,72 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
         );
     }
     Ok(rt)
+}
+
+/// The agent chosen in the config, connected to Glide's tools.
+fn make_backend(
+    cfg: &Config,
+    mcp: &glide_mcp::McpServer,
+    mcp_config: &std::path::Path,
+    host: Arc<dyn glide_mcp::Host>,
+    system_prompt: &str,
+    more_tools: &[String],
+) -> anyhow::Result<Box<dyn glide_backends::Backend>> {
+    let approver: Arc<dyn glide_backends::Approver> =
+        Arc::new(confirm::RuleApprover { rules: glide_mcp::Rules::new(paths::home()), host });
+    Ok(match cfg.backend.active.as_str() {
+        "claude" => Box::new(ClaudeCode::new(ClaudeConfig {
+            bin: cfg.backend.claude.bin.clone(),
+            model: cfg.backend.claude.model.clone(),
+            effort: cfg.backend.claude.effort.clone(),
+            allowed_tools: prompt::ALLOWED_TOOLS.iter().map(|s| s.to_string()).chain(more_tools.iter().cloned()).collect(),
+            append_system_prompt: system_prompt.to_string(),
+            cwd: paths::home(),
+            extra_args: vec![],
+            mcp_config: Some(mcp_config.to_path_buf()),
+            permission_tool: Some(prompt::PERMISSION_TOOL.to_string()),
+        })),
+        "codex" => Box::new(Codex::new(
+            CodexConfig {
+                bin: cfg.backend.codex.bin.clone(),
+                model: cfg.backend.codex.model.clone(),
+                effort: cfg.backend.codex.effort.clone(),
+                developer_instructions: system_prompt.to_string(),
+                cwd: paths::home(),
+                mcp: Some((mcp.url.clone(), mcp.token.clone())),
+            },
+            approver,
+        )),
+        "api" => {
+            let a = &cfg.backend.api;
+            let kind = match a.kind.as_str() {
+                "anthropic" => ApiKind::Anthropic,
+                "openai" | "" => ApiKind::OpenAi,
+                other => anyhow::bail!("unknown api kind `{other}` (choose: openai, anthropic)"),
+            };
+            let api_key = if a.api_key_env.is_empty() {
+                None
+            } else {
+                Some(std::env::var(&a.api_key_env).map_err(|_| {
+                    anyhow::anyhow!("environment variable {} (the API key) is not set", a.api_key_env)
+                })?)
+            };
+            Box::new(ApiLoop::new(
+                ApiConfig {
+                    kind,
+                    base_url: a.base_url.clone(),
+                    model: a.model.clone(),
+                    api_key,
+                    system_prompt: system_prompt.to_string(),
+                    home: paths::home(),
+                    max_steps: a.max_steps,
+                    mcp: Some((mcp.url.clone(), mcp.token.clone())),
+                },
+                approver,
+            ))
+        }
+        other => anyhow::bail!("unknown backend `{other}` (choose: claude, codex, api)"),
+    })
 }
 
 /// Writes a file only the current user can read.

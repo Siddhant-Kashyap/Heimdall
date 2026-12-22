@@ -59,6 +59,21 @@ pub fn specs() -> Vec<HostTool> {
 /// A few words for the bubble while a tool runs.
 pub fn describe(name: &str, args: &Value) -> String {
     let s = |k: &str| args[k].as_str().unwrap_or("").to_string();
+    // From the laptop, tools have a prefix and the arguments may be cut short.
+    let name = name.strip_prefix("mcp__glide__").unwrap_or(name);
+    let name = name.strip_prefix("phone_").filter(|n| *n != "status").unwrap_or(name);
+    if args.is_null() {
+        match name {
+            "Bash" => return "Running a command on the laptop".into(),
+            "Read" | "Glob" | "Grep" => return "Looking through files on the laptop".into(),
+            "Write" | "Edit" | "NotebookEdit" => return "Editing a file on the laptop".into(),
+            "WebSearch" | "WebFetch" => return "Looking on the web".into(),
+            "ToolSearch" | "TodoWrite" => return "Thinking".into(),
+            "open_app" | "set_alarm" | "navigate" | "find_contact" => return "Working on the phone".into(),
+            "say" | "confirm" => return "Working".into(),
+            _ => {}
+        }
+    }
     match name {
         "open_app" => format!("Opening {}", s("name")),
         "open_url" => "Opening a web page".into(),

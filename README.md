@@ -23,9 +23,26 @@ Glide is a fast, open-source voice layer written in Rust. It ships no model of i
 
 1. Scan the code with your phone's camera, or [download the app](https://github.com/Siddhant-Kashyap/Heimdall/releases/latest/download/glide-android.apk).
 2. Open the downloaded file. Android asks you to allow installs from your browser, because the app isn't from the Play Store. Allow it, then tap **Install**.
-3. Open Glide and follow the steps. You need Android 12 or newer and your own API key (Anthropic, OpenAI or OpenRouter). The service charges you for use.
+3. Open Glide and follow the steps. You need Android 12 or newer.
+4. Choose its brain:
+   - **My laptop:** no API key needed. Glide on your computer does the thinking with the agent you already use there. See [Pair your phone](#pair-your-phone).
+   - **An API key** from Anthropic, OpenAI or OpenRouter. The service charges you for use.
 
 Tap the floating orb and say "open YouTube", "set a timer for 5 minutes" or "text Maya I'm late". You always press the final Send or Call button. To build it yourself, see [android/README.md](android/README.md).
+
+### Pair your phone
+
+Glide must be [installed](#install-and-run) and running on the computer, and both devices need the internet. They don't have to be on the same Wi-Fi.
+
+1. On the computer, run `glide pair`. It shows four words.
+2. On the phone, choose **My laptop**, type the four words and tap **Pair**.
+3. Back on the computer, answer `y`.
+
+Now you can say "open YouTube" (on the phone) or "what's in my Downloads folder on my laptop?" (on the computer). Risky steps on the computer, such as deleting a file, ask you on the phone first. The computer has to be on and awake.
+
+`glide phones` lists paired phones and `glide unpair "<name>"` removes one. A paired phone can use your computer's agent, so unpair a phone you lose.
+
+The two connect directly when they can, using [iroh](https://www.iroh.computer). Otherwise the traffic goes through iroh's public relays, which can't read it.
 
 ## Install and run
 
@@ -150,7 +167,7 @@ sites = [{ name = "X", url = "https://x.com", glyph = "𝕏" }, { name = "YouTub
 
 ## Status
 
-Linux (GNOME, Wayland) works today. Planned next: a desktop app for settings and history, then macOS. An early Android app is available; next it learns to use the screen and to link with your computer.
+Linux (GNOME, Wayland) works today. Planned next: a desktop app for settings and history, then macOS. An early Android app is available; next it learns to use the screen.
 
 Tests: `cargo test --workspace` and `node immersive/gestures.test.mjs`. The design is in `docs/superpowers/specs/`.
 

@@ -65,6 +65,7 @@ fun Home(app: GlideApp, bubble: (Boolean) -> Unit, openSettings: () -> Unit) {
         Crossfade(app.lines.isEmpty(), Modifier.weight(1f), label = "talk") { empty ->
             if (empty) Hello(app, look, tap) else Talk(app, look)
         }
+        AnimatedVisibility(look.mode == Mode.Asking) { YesNo { app.session.answer(it) } }
         Composer(app, look, tap)
     }
 }
@@ -146,6 +147,15 @@ private fun Talk(app: GlideApp, look: Look) {
 }
 
 @Composable
+private fun YesNo(answer: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
+    for (yes in listOf(true, false)) Text(
+        if (yes) "Yes" else "No",
+        Modifier.weight(1f).clip(CircleShape).background(if (yes) Ink else Color(0x26FFFFFF)).clickable(role = Role.Button) { answer(yes) }.padding(vertical = 17.dp),
+        color = if (yes) Night else Ink, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
 private fun Mine(text: String, faint: Boolean = false) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
     val shape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
     val fill = Brush.linearGradient(if (faint) listOf(Color(0x664330B8), Color(0x662F5AD0)) else listOf(Color(0xFF4A35C8), Color(0xFF2F5AD0)))
@@ -178,7 +188,7 @@ private fun Composer(app: GlideApp, look: Look, tap: () -> Unit) {
             if (text.isNotBlank()) IconButton(send) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Cyan) } else Spacer(Modifier.width(12.dp))
         }
         AnimatedVisibility(app.lines.isNotEmpty()) {
-            val what = when (look.mode) { Mode.Listening -> "Finish talking"; Mode.Thinking, Mode.Speaking -> "Interrupt and talk"; else -> "Talk to Glide" }
+            val what = when (look.mode) { Mode.Listening -> "Finish talking"; Mode.Thinking, Mode.Speaking -> "Interrupt and talk"; Mode.Asking -> "Answer by voice"; else -> "Talk to Glide" }
             Orb(
                 look.mode, { app.micLevel },
                 Modifier.padding(start = 6.dp).size(84.dp).clip(CircleShape).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = tap)

@@ -2,6 +2,7 @@ mod hotkeys;
 mod install;
 mod ipc;
 mod print;
+mod pair;
 mod setup;
 
 use std::path::Path;
@@ -10,6 +11,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
+use glide_core::phone::{PairEvent, Phones};
 use glide_core::{build_runtime, paths, Config, Runtime, UiEvent};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -88,6 +90,12 @@ enum Cmd {
         #[arg(long, conflicts_with = "off")]
         toggle: bool,
     },
+    /// Pair your Android phone, so it can use this computer's agent.
+    Pair,
+    /// List paired phones.
+    Phones,
+    /// Forget a paired phone.
+    Unpair { name: String },
     /// Set wake phrases (e.g. `glide wake "hey glide"`), or `glide wake --off`.
     Wake {
         phrases: Vec<String>,
@@ -116,7 +124,7 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let default_log = if matches!(cli.cmd, Cmd::Daemon) { "info,symphonia=warn,symphonia_core=warn,symphonia_bundle_mp3=warn" } else { "warn" };
+    let default_log = if matches!(cli.cmd, Cmd::Daemon) { "info,iroh=error,noq=error,symphonia=warn,symphonia_core=warn,symphonia_bundle_mp3=warn" } else { "warn" };
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -150,6 +158,9 @@ async fn main() -> Result<()> {
             println!("{}", line.trim());
             Ok(())
         }
+        Cmd::Pair => pair::pair().await,
+        Cmd::Phones => pair::phones().await,
+        Cmd::Unpair { name } => pair::unpair(name).await,
         Cmd::Install => install::install().await,
         Cmd::Notch => install::install_notch().await,
         Cmd::Uninstall => install::uninstall().await,
@@ -222,6 +233,14 @@ async fn daemon() -> Result<()> {
         }
     };
 
+    let phones = match Phones::start(&cfg, &rt).await {
+        Ok(p) => Some(p),
+        Err(e) => {
+            eprintln!("phone link off: {e:#}");
+            None
+        }
+    };
+
     // Show activity in the daemon's own terminal too.
     let mut log_rx = rt.subscribe();
     tokio::spawn(async move {
@@ -241,9 +260,9 @@ async fn daemon() -> Result<()> {
             _ = term.recv() => break,
             conn = listener.accept() => {
                 let (stream, _) = conn?;
-                let rt = rt.clone();
+                let (rt, phones) = (rt.clone(), phones.clone());
                 tokio::spawn(async move {
-                    if let Err(e) = serve(stream, rt).await {
+                    if let Err(e) = serve(stream, rt, phones).await {
                         tracing::debug!("client: {e:#}");
                     }
                 });
@@ -256,7 +275,7 @@ async fn daemon() -> Result<()> {
     Ok(())
 }
 
-async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
+async fn serve(stream: UnixStream, rt: Arc<Runtime>, phones: Option<Arc<Phones>>) -> Result<()> {
     let (r, mut w) = stream.into_split();
     let mut reader = BufReader::new(r);
     let mut line = String::new();
@@ -278,6 +297,44 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>) -> Result<()> {
                     Err(RecvError::Closed) => break,
                 }
             }
+        }
+        Request::Pair => {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let (yes, answer) = tokio::sync::oneshot::channel();
+            match phones {
+                Some(p) => {
+                    tokio::spawn(async move { p.pair(tx, answer).await });
+                }
+                None => {
+                    let _ = tx.send(PairEvent::Failed { message: "The phone link could not start. See `journalctl --user -u glide`.".into() });
+                }
+            }
+            let mut yes = Some(yes);
+            let mut buf = String::new();
+            loop {
+                tokio::select! {
+                    ev = rx.recv() => match ev {
+                        Some(ev) => write_json(&mut w, &ev).await?,
+                        None => break,
+                    },
+                    // Leaving (0 bytes) drops `rx`, which ends the pairing.
+                    n = reader.read_line(&mut buf) => {
+                        if n? == 0 { break; }
+                        if let (Ok(a), Some(yes)) = (serde_json::from_str::<ipc::PairAnswer>(buf.trim()), yes.take()) {
+                            let _ = yes.send(a.yes);
+                        }
+                        buf.clear();
+                    }
+                }
+            }
+        }
+        Request::Phones => {
+            let phones = phones.map(|p| p.list()).unwrap_or_default();
+            write_json(&mut w, &Reply::Phones { phones }).await?;
+        }
+        Request::Unpair { name } => {
+            let n = phones.map_or(Ok(0), |p| p.unpair(&name))?;
+            write_json(&mut w, &if n > 0 { Reply::Ok } else { Reply::Nothing }).await?;
         }
         Request::Stop => {
             rt.stop();
@@ -542,6 +599,7 @@ async fn simple(req: Request) -> Result<()> {
         return Ok(());
     };
     match send_simple(stream, &req).await? {
+        Some(Reply::Phones { .. }) => {}
         Some(Reply::Status { busy, listening, backend, voice }) => {
             let state = if listening { "listening" } else if busy { "busy" } else { "idle" };
             println!("glide daemon running · backend: {backend} · voice: {voice} · {state}")

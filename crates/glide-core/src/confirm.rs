@@ -211,18 +211,19 @@ impl glide_mcp::Host for RuntimeHost {
         rt.shell().call(method, params, timeout).await
     }
 
-    fn log_action(&self, mut entry: Value) {
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        entry["ts"] = json!(ts);
-        let path = crate::paths::data_dir().join("actions.log");
-        let line = format!("{entry}\n");
-        let _ = std::fs::create_dir_all(crate::paths::data_dir());
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = f.write_all(line.as_bytes());
-        }
+    fn log_action(&self, entry: Value) {
+        log_action(entry);
+    }
+}
+
+/// Appends to the log of everything Glide did.
+pub(crate) fn log_action(mut entry: Value) {
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    entry["ts"] = json!(ts);
+    let _ = std::fs::create_dir_all(crate::paths::data_dir());
+    let path = crate::paths::data_dir().join("actions.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = f.write_all(format!("{entry}\n").as_bytes());
     }
 }
 
@@ -248,7 +249,7 @@ mod tests {
 /// Approves native backend tool calls (Codex, Gemini, API loop) through the same rules.
 pub struct RuleApprover {
     pub rules: glide_mcp::Rules,
-    pub host: Arc<RuntimeHost>,
+    pub host: Arc<dyn glide_mcp::Host>,
 }
 
 #[async_trait]

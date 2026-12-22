@@ -18,6 +18,7 @@ tracing.workspace = true
 toml.workspace = true
 dirs.workspace = true
 glide-mcp.workspace = true
+glide-link.workspace = true
 
 atspi = { version = "0.30", default-features = false, features = ["proxies", "connection", "tokio", "zbus"] }
 futures-util = "0.3"

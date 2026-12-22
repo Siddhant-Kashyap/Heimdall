@@ -11,7 +11,9 @@ import androidx.compose.runtime.setValue
 import uniffi.glide_mobile.AiSettings
 import uniffi.glide_mobile.Assistant
 import uniffi.glide_mobile.Event
+import uniffi.glide_mobile.Laptop
 import uniffi.glide_mobile.Listener
+import uniffi.glide_mobile.pair
 
 /** One side of the conversation, for the screen. */
 data class Line(val byUser: Boolean, val text: String)
@@ -50,6 +52,12 @@ class GlideApp : Application() {
         else lines += Line(byUser, text)
     }
 
+    /** Blocks until the laptop's user has answered. */
+    fun pair(words: String): PairedLaptop {
+        val name = android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME) ?: android.os.Build.MODEL
+        return pair(words, name).let { PairedLaptop(it.secret, it.id, it.name) }
+    }
+
     fun forget() {
         session.stop()
         brain?.reset()
@@ -61,14 +69,21 @@ class GlideApp : Application() {
         val c = store.load()
         if (c != brainConfig) {
             brain?.interrupt("", true)
-            brain = if (c.ready) RustBrain(c) else null
+            // A damaged pairing counts as none; the settings screen offers to pair again.
+            brain = if (c.ready) runCatching { RustBrain(c) }.getOrNull() else null
             brainConfig = c
         }
         return brain
     }
 
     private inner class RustBrain(c: AiConfig) : Brain, Listener {
-        private val core = Assistant(AiSettings(c.provider == Provider.Anthropic, c.baseUrl, c.model, c.key), PhoneActions(this@GlideApp), this)
+        private val core = PhoneActions(this@GlideApp).let { tools ->
+            val l = c.laptop
+            if (c.provider == Provider.Laptop && l != null) Assistant.onLaptop(Laptop(l.secret, l.id, l.name), tools, this)
+            else Assistant(AiSettings(c.provider == Provider.Anthropic, c.baseUrl, c.model, c.key), tools, this)
+        }
+        override fun warm() = core.warm()
+        override fun answer(question: Long, yes: Boolean) = core.answer(question.toULong(), yes)
         override fun ask(text: String) = core.ask(text).toLong()
         override fun interrupt(heard: String, stop: Boolean) = core.interrupt(heard, stop)
         override fun reset() = core.reset()
@@ -78,6 +93,8 @@ class GlideApp : Application() {
                 is Event.Thinking -> BrainEvent.Thinking
                 is Event.Activity -> BrainEvent.Activity(event.text)
                 is Event.Sentence -> BrainEvent.Sentence(event.text)
+                is Event.Question -> BrainEvent.Question(event.id.toLong(), event.text)
+                is Event.QuestionOver -> BrainEvent.QuestionOver(event.id.toLong())
                 is Event.Done -> BrainEvent.Done
                 is Event.Failed -> BrainEvent.Failed(event.message)
             }

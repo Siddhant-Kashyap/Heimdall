@@ -36,6 +36,7 @@ class BubbleService : Service() {
     private var card: LinearLayout? = null
     private lateinit var main: TextView
     private lateinit var sub: TextView
+    private lateinit var choice: LinearLayout
     private lateinit var orbAt: LayoutParams
     private lateinit var cardAt: LayoutParams
     private val hide = Runnable {
@@ -96,11 +97,23 @@ class BubbleService : Service() {
             setTextColor(0xFFEEF0FB.toInt()); textSize = 16.5f; setLineSpacing(0f, 1.12f); maxLines = 6; typeface = resources.getFont(R.font.instrument); fontVariationSettings = "'wght' 500"; ellipsize = TextUtils.TruncateAt.START
         }
         sub = TextView(this).apply { setTextColor(0xFFA9B0D3.toInt()); textSize = 13.5f; maxLines = 2; typeface = resources.getFont(R.font.instrument) }
+        fun button(label: String, yes: Boolean) = TextView(this).apply {
+            text = label; textSize = 16f; gravity = Gravity.CENTER; typeface = resources.getFont(R.font.instrument); fontVariationSettings = "'wght' 600"
+            setTextColor(if (yes) 0xFF080B1C.toInt() else 0xFFEEF0FB.toInt())
+            minWidth = dp(96); minHeight = dp(48)
+            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(if (yes) 0xFFEEF0FB.toInt() else 0x26FFFFFF) }
+            setOnClickListener { app.session.answer(yes) }
+        }
+        choice = LinearLayout(this).apply {
+            setPadding(0, dp(12), 0, dp(2))
+            addView(button("Yes", true))
+            addView(button("No", false), LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        }
         card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(19), dp(13), dp(19), dp(14))
             background = GradientDrawable().apply { colors = intArrayOf(0xF5181D3E.toInt(), 0xF50A0D20.toInt()); cornerRadius = dp(24).toFloat(); setStroke(dp(1), 0x33C8D0FF) }
-            addView(main); addView(sub)
+            addView(main); addView(sub); addView(choice)
             visibility = View.GONE
             setOnClickListener { app.session.tap() }
         }
@@ -124,6 +137,7 @@ class BubbleService : Service() {
         }
         if (l.mode == Mode.Problem) o.postDelayed(hide, 6000)
         main.text = l.text.takeLast(260)
+        choice.visibility = if (l.mode == Mode.Asking) View.VISIBLE else View.GONE
         sub.text = l.detail
         sub.visibility = if (l.detail.isEmpty()) View.GONE else View.VISIBLE
         c.animate().cancel()

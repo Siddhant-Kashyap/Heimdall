@@ -23,6 +23,10 @@ pub enum Request {
         #[serde(default)]
         params: serde_json::Value,
     },
+    /// Pair a phone. Replies with `PairEvent`s; the client sends one `PairAnswer` line back.
+    Pair,
+    Phones,
+    Unpair { name: String },
     /// Switch voice: a preset name (andrew, ava, neerja, prabhat), "next", or an Edge voice id.
     Voice { name: String },
     /// Immersive mode: show (start or bring back the launcher), toggle, or off.
@@ -38,7 +42,14 @@ pub enum Reply {
     Ok,
     /// Nothing to act on (e.g. no open question).
     Nothing,
+    Phones { phones: Vec<glide_core::phone::Phone> },
     Status { busy: bool, listening: bool, backend: String, #[serde(default)] voice: String },
+}
+
+/// The user's answer to "Pair with …?".
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PairAnswer {
+    pub yes: bool,
 }
 
 #[cfg(test)]

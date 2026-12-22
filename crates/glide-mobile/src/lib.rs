@@ -3,12 +3,14 @@
 //! One [`Assistant`] holds one conversation. Calls return at once; everything that
 //! happens is reported to the [`Listener`], from a background thread.
 
+mod log;
 mod phone_tools;
 
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use glide_backends::{ApiConfig, ApiKind, ApiLoop, Backend, BackendEvent, HostTool, Part, ToolHost};
+use glide_link::{Answers, Code, LaptopBackend, Net, Side};
 use glide_shared::convo::{Convo, Cut};
 use glide_shared::SentenceSplitter;
 use serde_json::Value;
@@ -26,6 +28,42 @@ pub struct AiSettings {
     pub base_url: String,
     pub model: String,
     pub api_key: String,
+}
+
+/// A pairing with a laptop. `secret` is this phone's private key: store it encrypted.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Laptop {
+    pub secret: String,
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, uniffi::Error)]
+pub enum PairError {
+    /// In words for the user.
+    Failed { reason: String },
+}
+
+impl std::fmt::Display for PairError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let PairError::Failed { reason } = self;
+        f.write_str(reason)
+    }
+}
+
+/// Pairs with the laptop that shows this code. Blocks until its user has answered.
+#[uniffi::export]
+pub fn pair(code: String, phone_name: String) -> Result<Laptop, PairError> {
+    log::start();
+    let failed = |reason: String| PairError::Failed { reason };
+    let code = Code::parse(&code).map_err(|e| failed(e.to_string()))?;
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().map_err(|e| failed(e.to_string()))?;
+    let key = glide_link::new_key();
+    let r = rt.block_on(glide_link::pair::join(&Net::Internet, &code, key.clone(), &phone_name));
+    rt.shutdown_background();
+    let peer = r.map_err(|e| failed(e.to_string()))?;
+    let secret = key.to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    Ok(Laptop { secret, id: peer.id.to_string(), name: peer.name })
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -47,6 +85,10 @@ pub enum Event {
     Activity { text: String },
     /// One complete sentence of the reply, ready to be spoken.
     Sentence { text: String },
+    /// A risky step needs a yes or no: speak it, then call [`Assistant::answer`].
+    Question { id: u64, text: String },
+    /// The question was answered or ran out of time.
+    QuestionOver { id: u64 },
     Done,
     Failed { message: String },
 }
@@ -82,10 +124,13 @@ struct State {
     current: Option<(u64, CancellationToken)>,
 }
 
+type Shared = Arc<tokio::sync::Mutex<Box<dyn Backend>>>;
+
 #[derive(uniffi::Object)]
 pub struct Assistant {
     rt: Option<tokio::runtime::Runtime>,
-    backend: Arc<tokio::sync::Mutex<ApiLoop>>,
+    backend: Shared,
+    answers: Option<Answers>,
     state: Arc<Mutex<State>>,
     listener: Arc<dyn Listener>,
 }
@@ -104,13 +149,32 @@ impl Assistant {
             max_steps: MAX_STEPS,
             mcp: None,
         };
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio runtime");
-        Arc::new(Self {
-            rt: Some(rt),
-            backend: Arc::new(tokio::sync::Mutex::new(ApiLoop::with_host(cfg, Arc::new(Host(tools))))),
-            state: Default::default(),
-            listener,
-        })
+        Self::build(Box::new(ApiLoop::with_host(cfg, Arc::new(Host(tools)))), None, Default::default(), listener)
+    }
+
+    /// Uses the agent on a paired laptop.
+    #[uniffi::constructor]
+    pub fn on_laptop(laptop: Laptop, tools: Arc<dyn PhoneTools>, listener: Arc<dyn Listener>) -> Result<Arc<Self>, PairError> {
+        let bad = || PairError::Failed { reason: "The saved pairing is damaged. Pair again.".into() };
+        let (key, id) = (laptop.secret.parse().map_err(|_| bad())?, laptop.id.parse().map_err(|_| bad())?);
+        Ok(Self::over(Net::Internet, key, id, tools, listener))
+    }
+
+    /// Gets the AI ready while the user is still talking.
+    pub fn warm(&self) {
+        let backend = self.backend.clone();
+        if let Some(rt) = &self.rt {
+            rt.spawn(async move {
+                let _ = backend.lock().await.ensure_ready().await;
+            });
+        }
+    }
+
+    /// The user's yes or no to a [`Event::Question`].
+    pub fn answer(&self, id: u64, yes: bool) {
+        if let Some(a) = &self.answers {
+            a.send(id, yes);
+        }
     }
 
     /// Starts a new turn, stopping the current one if there is one. Returns its number.
@@ -159,6 +223,30 @@ impl Assistant {
     }
 }
 
+impl Assistant {
+    fn build(backend: Box<dyn Backend>, answers: Option<Answers>, state: Arc<Mutex<State>>, listener: Arc<dyn Listener>) -> Arc<Self> {
+        log::start();
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().expect("tokio runtime");
+        Arc::new(Self { rt: Some(rt), backend: Arc::new(tokio::sync::Mutex::new(backend)), answers, state, listener })
+    }
+
+    fn over(net: Net, key: glide_link::SecretKey, laptop: glide_link::EndpointId, tools: Arc<dyn PhoneTools>, listener: Arc<dyn Listener>) -> Arc<Self> {
+        let state: Arc<Mutex<State>> = Default::default();
+        let (s, l) = (state.clone(), listener.clone());
+        let side = move |x: Side| {
+            let Some(turn) = s.lock().unwrap().current.as_ref().map(|c| c.0) else { return };
+            l.on_event(turn, match x {
+                Side::Say(text) => Event::Sentence { text },
+                Side::Question { id, text } => Event::Question { id, text },
+                Side::QuestionOver { id } => Event::QuestionOver { id },
+            });
+        };
+        let b = LaptopBackend::new(net, key, laptop, Arc::new(Host(tools)), Arc::new(side));
+        let answers = b.answers();
+        Self::build(Box::new(b), Some(answers), state, listener)
+    }
+}
+
 impl Drop for Assistant {
     fn drop(&mut self) {
         // The last reference may go away on one of the runtime's own threads, where the
@@ -173,7 +261,7 @@ async fn run_turn(
     turn: u64,
     prompt: String,
     cancel: CancellationToken,
-    backend: Arc<tokio::sync::Mutex<ApiLoop>>,
+    backend: Shared,
     state: Arc<Mutex<State>>,
     listener: Arc<dyn Listener>,
 ) {
@@ -230,7 +318,9 @@ fn end(state: &Mutex<State>, turn: u64, ok: bool) {
 /// API errors in words a person can act on.
 fn plain_error(m: &str) -> String {
     let starts = |c: &str| m.starts_with(c);
-    if m.contains("could not reach") {
+    if m.contains("your laptop") {
+        m.into()
+    } else if m.contains("could not reach") {
         "I can't reach the AI. Check the internet connection.".into()
     } else if starts("401") || starts("403") {
         "The AI service did not accept the API key. Check it in Glide's settings.".into()

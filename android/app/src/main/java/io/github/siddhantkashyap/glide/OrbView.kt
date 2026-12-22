@@ -28,6 +28,7 @@ class OrbPainter {
         Mode.Listening -> intArrayOf(0xFF9FF3FF.toInt(), 0xFF6F5BFF.toInt(), 0xFF1FA8E8.toInt())
         Mode.Thinking -> intArrayOf(0xFFF2B8FF.toInt(), 0xFF7A2CFF.toInt(), 0xFFD04CFF.toInt())
         Mode.Speaking -> intArrayOf(0xFFB7FFE4.toInt(), 0xFF0089F0.toInt(), 0xFF12C8B4.toInt())
+        Mode.Asking -> intArrayOf(0xFFFFE9B0.toInt(), 0xFFE07A10.toInt(), 0xFFFFB02E.toInt())
         Mode.Problem -> intArrayOf(0xFFFFC2B8.toInt(), 0xFFD41F3C.toInt(), 0xFFFF6A5A.toInt())
     }
 
@@ -125,7 +126,7 @@ class OrbView(context: Context) : View(context) {
 
     override fun onDraw(c: Canvas) {
         // Still when idle, so a resting bubble costs no battery.
-        val busy = mode == Mode.Listening || mode == Mode.Thinking || mode == Mode.Speaking
+        val busy = mode == Mode.Listening || mode == Mode.Thinking || mode == Mode.Speaking || mode == Mode.Asking
         painter.draw(c, width / 2f, height / 2f, width * 0.33f, mode, if (mode == Mode.Listening) level else 0f, moving = true)
         if (ValueAnimator.areAnimatorsEnabled() && (busy || SystemClock.uptimeMillis() < settleUntil)) postInvalidateOnAnimation()
     }

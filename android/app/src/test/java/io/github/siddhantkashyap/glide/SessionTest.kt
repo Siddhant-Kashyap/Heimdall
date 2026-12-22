@@ -32,6 +32,7 @@ class SessionTest {
         override fun ask(text: String): Long { log += "ask $text"; return ++n }
         override fun interrupt(heard: String, stop: Boolean) { log += "interrupt '$heard' $stop" }
         override fun reset() = Unit
+        override fun answer(question: Long, yes: Boolean) { log += "answer $question $yes" }
     }
 
     private val ears = FakeEars()
@@ -110,5 +111,50 @@ class SessionTest {
     @Test fun `stop phrases`() {
         assertTrue(Session.isStop("Jarvis, stop!"))
         assertFalse(Session.isStop("stop the timer at ten"))
+    }
+
+    private fun asked() {
+        s.type("delete a.txt")
+        s.onBrain(1, BrainEvent.Question(7, "Should I delete a.txt?"))
+        assertEquals(Mode.Asking, s.look.mode)
+    }
+
+    @Test fun `a question is read out, then answered by voice`() {
+        asked()
+        assertEquals(listOf("Should I delete a.txt?"), voice.said)
+        voice.quiet()
+        ears.result!!("Yeah, go ahead")
+        assertEquals("answer 7 true", brain.log.last())
+        assertEquals(listOf("me: delete a.txt", "glide: Should I delete a.txt?", "me: Yes"), talk)
+        assertEquals(Mode.Thinking, s.look.mode)
+        s.onBrain(1, BrainEvent.QuestionOver(7))
+        assertEquals("Yes", s.look.text)
+    }
+
+    @Test fun `an unclear answer is asked once more, and silence never means yes`() {
+        asked()
+        voice.quiet()
+        ears.result!!("what is that")
+        assertEquals("Please say yes or no.", voice.said.last())
+        voice.quiet()
+        ears.result!!("")
+        assertEquals(listOf("ask delete a.txt"), brain.log)
+        s.onBrain(1, BrainEvent.QuestionOver(7))
+        assertEquals(Mode.Thinking, s.look.mode)
+        s.answer(true)
+        assertEquals("too late", listOf("ask delete a.txt"), brain.log)
+    }
+
+    @Test fun `stopping says no`() {
+        asked()
+        s.stop()
+        assertTrue("answer 7 false" in brain.log)
+        assertEquals(Mode.Idle, s.look.mode)
+    }
+
+    @Test fun `yes and no`() {
+        for (t in listOf("Yes.", "okay", "Do it", "yeah sure")) assertEquals(t, true, Session.yesOrNo(t))
+        for (t in listOf("No.", "Don’t", "yes, no wait", "do not do it")) assertEquals(t, false, Session.yesOrNo(t))
+        for (t in listOf("", "what", "nothing")) assertEquals(t, null, Session.yesOrNo(t))
     }
 }

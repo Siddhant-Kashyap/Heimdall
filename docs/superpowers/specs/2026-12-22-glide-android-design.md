@@ -62,7 +62,7 @@ App lists come from a launcher-intent query, so `QUERY_ALL_PACKAGES` is not need
 ## 5. How a request runs
 
 1. Tap the bubble and speak. The recognizer returns text.
-2. The router picks the first AI that is reachable. If the laptop does not answer within 1.5 s, it tries the next. The bubble shows which one is in use. A request never switches AI once it has started acting.
+2. The AI is the one chosen in settings: the laptop or an API key. Falling back from one to the other automatically is not built yet.
 3. **Laptop:** the text goes over the link. The laptop runs a separate Claude session for the phone, with the laptop tools and the phone's tools. Calls to phone tools travel back over the link and run on the phone.
    **API key:** the same loop as the laptop's API backend runs in Rust on the phone.
    **Phone model:** a short list of app actions only. No screen use.
@@ -79,8 +79,8 @@ The accessibility tree comes first, as numbered elements like the laptop's `read
 
 ## 6. Pairing and the link
 
-- `glide pair` shows a QR code and a four-word code, valid for 5 minutes and one use.
-- The QR carries the laptop's public key and a one-time secret.
+- `glide pair` shows a four-word code, valid for 5 minutes and one use. (A QR code may follow.)
+- The code also yields a proof the phone must present, because the lookup service can see the address but not the code.
 - The four words (44 bits, stretched with Argon2id) derive a temporary iroh key, so the phone can work out where to connect. Two words and a number would be guessable, so the code is longer than first sketched.
 - The laptop then asks "Pair with <phone name>?". Only after a yes do both store each other's permanent public key.
 - After that, only stored keys can connect. `glide unpair` or the app's settings remove one at once.
@@ -125,9 +125,9 @@ The accessibility tree comes first, as numbered elements like the laptop's `read
 
 Each step ends with something usable, and gets its own plan.
 
-1. **It talks:** app, bubble, voice, API key, app actions.
-2. **It taps:** accessibility service, screen reading, real taps.
-3. **It links:** pairing, laptop's Claude, laptop control from the phone.
+1. **It talks:** app, bubble, voice, API key, app actions. *Done (0.1.0).*
+2. **It links:** pairing, laptop's Claude, laptop control from the phone. *Moved ahead of taps: without it, someone with no API key cannot use the app at all.*
+3. **It taps:** accessibility service, screen reading, real taps.
 4. **It works offline:** small phone model.
 5. **Release:** signed APK on GitHub, install guide, website section.
 

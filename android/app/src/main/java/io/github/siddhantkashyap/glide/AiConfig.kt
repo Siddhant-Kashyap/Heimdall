@@ -10,15 +10,19 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** The laptop this phone is paired with. [secret] is this phone's own key. */
+data class PairedLaptop(val secret: String, val id: String, val name: String)
+
 enum class Provider(val label: String, val baseUrl: String, val model: String, val keyPage: String?) {
+    Laptop("My laptop", "", "", null),
     Anthropic("Anthropic", "https://api.anthropic.com", "claude-haiku-5-5", "https://console.anthropic.com/settings/keys"),
     OpenAI("OpenAI", "https://api.openai.com/v1", "", "https://platform.openai.com/api-keys"),
     OpenRouter("OpenRouter", "https://openrouter.ai/api/v1", "", "https://openrouter.ai/keys"),
     Other("Other", "", "", null),
 }
 
-data class AiConfig(val provider: Provider, val baseUrl: String, val model: String, val key: String) {
-    val ready get() = baseUrl.startsWith("http") && model.isNotBlank() && (key.isNotBlank() || provider == Provider.Other)
+data class AiConfig(val provider: Provider, val baseUrl: String, val model: String, val key: String, val laptop: PairedLaptop? = null) {
+    val ready get() = if (provider == Provider.Laptop) laptop != null else baseUrl.startsWith("http") && model.isNotBlank() && (key.isNotBlank() || provider == Provider.Other)
 }
 
 /** The AI settings. The key is encrypted with a key that never leaves the phone's Keystore. */
@@ -26,12 +30,13 @@ class AiStore(context: Context) {
     private val prefs = context.getSharedPreferences("ai", Context.MODE_PRIVATE)
 
     fun load(): AiConfig {
-        val p = Provider.entries.find { it.name == prefs.getString("provider", null) } ?: Provider.Anthropic
+        val p = Provider.entries.find { it.name == prefs.getString("provider", null) } ?: Provider.Laptop
         return AiConfig(
             p,
             prefs.getString("baseUrl", null) ?: p.baseUrl,
             prefs.getString("model", null) ?: p.model,
             prefs.getString("key", null)?.let(::decrypt).orEmpty(),
+            loadLaptop(),
         )
     }
 
@@ -40,7 +45,11 @@ class AiStore(context: Context) {
         .putString("baseUrl", c.baseUrl.trim())
         .putString("model", c.model.trim())
         .putString("key", c.key.trim().takeIf { it.isNotEmpty() }?.let(::encrypt))
+        .putString("laptop", c.laptop?.let { encrypt(listOf(it.secret, it.id, it.name).joinToString("\n")) })
         .apply()
+
+    private fun loadLaptop() = prefs.getString("laptop", null)?.let(::decrypt)?.split("\n", limit = 3)
+        ?.takeIf { it.size == 3 }?.let { PairedLaptop(it[0], it[1], it[2]) }
 
     private fun secret(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

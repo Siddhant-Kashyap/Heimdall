@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/glide-shared", "crates/glide-mobile", "crates/glide-backends", "crates/glide-voice", "crates/glide-mcp", "crates/glide-core", "cli"]
+members = ["crates/glide-shared", "crates/glide-link", "crates/glide-mobile", "crates/glide-backends", "crates/glide-voice", "crates/glide-mcp", "crates/glide-core", "cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,6 +22,7 @@ clap = { version = "4", features = ["derive"] }
 rodio = { version = "0.20", default-features = false, features = ["symphonia-mp3"] }
 glide-shared = { path = "crates/glide-shared" }
 glide-backends = { path = "crates/glide-backends" }
+glide-link = { path = "crates/glide-link" }
 glide-voice = { path = "crates/glide-voice" }
 glide-core = { path = "crates/glide-core" }
 glide-mcp = { path = "crates/glide-mcp" }
@@ -36,3 +37,9 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Deliberately slow to compute; unbearable without optimisation.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

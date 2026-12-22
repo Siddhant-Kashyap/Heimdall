@@ -31,6 +31,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.glide_mobile.PairException
 
 @Composable
 private fun BigButton(text: String, enabled: Boolean = true, go: () -> Unit) =
@@ -62,7 +66,7 @@ fun Welcome(can: Allowed, ai: AiConfig, act: MainActivity, save: (AiConfig) -> U
                 Spacer(Modifier.height(20.dp))
             } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 44.dp)) {
                 Text("Choose its brain", style = MaterialTheme.typography.displaySmall)
-                Text("Glide thinks with an AI service you pick, using your own API key. The service charges you for what you use.", Modifier.padding(top = 12.dp, bottom = 28.dp), color = Soft)
+                Text("Your laptop’s agent can do the thinking, with no API key. Or use an AI service and your own key.", Modifier.padding(top = 12.dp, bottom = 28.dp), color = Soft)
                 AiForm(ai, "Start talking", save)
             }
         }
@@ -74,7 +78,10 @@ private fun AiForm(saved: AiConfig, button: String, save: (AiConfig) -> Unit) {
     var edit by remember(saved) { mutableStateOf(saved) }
     val links = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Provider.entries.chunked(2).forEach { pair ->
+        LaptopChoice(edit.provider == Provider.Laptop, edit.laptop) { edit = edit.copy(provider = Provider.Laptop) }
+        if (edit.provider == Provider.Laptop) Pairing(edit.laptop) { l -> save(edit.copy(laptop = l)) }
+        Text("Or use an API key", Modifier.padding(top = 6.dp), color = Soft, style = MaterialTheme.typography.labelMedium)
+        (Provider.entries - Provider.Laptop).chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { p ->
                     val on = p == edit.provider
@@ -82,20 +89,62 @@ private fun AiForm(saved: AiConfig, button: String, save: (AiConfig) -> Unit) {
                     // Keys belong to one service, so switching clears the key.
                     Box(
                         Modifier.weight(1f).clip(shape).background(if (on) Color(0x269FF3FF) else Glass).border(if (on) 1.5.dp else 1.dp, if (on) Cyan else GlassEdge, shape)
-                            .selectable(on, role = Role.RadioButton) { if (!on) edit = AiConfig(p, p.baseUrl, p.model, "") }.height(58.dp),
+                            .selectable(on, role = Role.RadioButton) { if (!on) edit = AiConfig(p, p.baseUrl, p.model, "", edit.laptop) }.height(58.dp),
                         Alignment.Center,
                     ) { Text(p.label, style = MaterialTheme.typography.labelLarge, color = if (on) Ink else Soft) }
                 }
             }
         }
+        if (edit.provider != Provider.Laptop) {
         if (edit.provider == Provider.Other) Field("Address", edit.baseUrl, "https://…/v1", KeyboardType.Uri) { edit = edit.copy(baseUrl = it) }
         Field("Model", edit.model, "The model’s name") { edit = edit.copy(model = it) }
         Field(if (edit.provider == Provider.Other) "API key, if it needs one" else "API key", edit.key, "", KeyboardType.Password) { edit = edit.copy(key = it) }
         edit.provider.keyPage?.takeIf { edit.key.isEmpty() }?.let { page ->
             Text("Get a key from ${edit.provider.label}", Modifier.clickable(role = Role.Button) { links.openUri(page) }.padding(vertical = 10.dp), color = Cyan, style = MaterialTheme.typography.labelMedium)
         }
-        if (edit != saved || !saved.ready) BigButton(button, edit.ready) { save(edit) }
+        }
+        if (if (edit.provider == Provider.Laptop) edit.ready && edit != saved else edit != saved || !saved.ready) BigButton(button, edit.ready) { save(edit) }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun LaptopChoice(on: Boolean, laptop: PairedLaptop?, pick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(if (on) Color(0x269FF3FF) else Glass).border(if (on) 1.5.dp else 1.dp, if (on) Cyan else GlassEdge, shape)
+            .selectable(on, role = Role.RadioButton, onClick = pick).padding(20.dp, 16.dp),
+    ) {
+        Text("My laptop", style = MaterialTheme.typography.labelLarge, color = if (on) Ink else Soft)
+        Text(if (laptop != null) "Paired with ${laptop.name}" else "Uses the Claude Code or other agent already on it", Modifier.padding(top = 3.dp), color = Soft, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Type the four words from `glide pair`, then say yes on the laptop. */
+@Composable
+private fun Pairing(laptop: PairedLaptop?, done: (PairedLaptop) -> Unit) {
+    var again by remember(laptop) { mutableStateOf(laptop == null) }
+    if (!again) return Text("Pair again", Modifier.clickable(role = Role.Button) { again = true }.padding(vertical = 10.dp), color = Cyan, style = MaterialTheme.typography.labelMedium)
+    var words by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val app = LocalContext.current.applicationContext as GlideApp
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("1. On your laptop, open a terminal and run", color = Soft)
+        Text("glide pair", Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x66000000)).padding(16.dp, 10.dp), color = Cyan, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        Text("2. Type the four words it shows", color = Soft)
+        Field("Four words", words, "") { words = it; problem = "" }
+        if (busy) Text("Looking for your laptop. When it asks, answer y there.", color = Cyan)
+        if (problem.isNotEmpty()) Text(problem, color = Bad)
+        BigButton(if (busy) "Pairing…" else "Pair", !busy && words.isNotBlank()) {
+            busy = true; problem = ""
+            scope.launch {
+                val r = runCatching { withContext(Dispatchers.IO) { app.pair(words) } }
+                busy = false
+                r.onSuccess(done).onFailure { problem = (it as? PairException.Failed)?.reason ?: "Pairing failed. Try again." }
+            }
+        }
     }
 }
 
@@ -122,7 +171,7 @@ fun SettingsScreen(can: Allowed, ai: AiConfig, app: GlideApp, act: MainActivity,
             Icon(Icons.Filled.Check, null, tint = Cyan)
             Text("Glide can look up names", color = Soft)
         } else {
-            Text("Allow this to say “text Maya” instead of a number. What Glide finds is shared with your AI service.", color = Soft)
+            Text("Allow this to say “text Maya” instead of a number. What Glide finds is shared with your AI.", color = Soft)
             OutlinedButton({ act.request(Manifest.permission.READ_CONTACTS) }, shape = CircleShape) { Text("Allow contacts", color = Ink) }
         }
 
@@ -133,7 +182,7 @@ fun SettingsScreen(can: Allowed, ai: AiConfig, app: GlideApp, act: MainActivity,
             (if (local) "Your speech becomes text on this phone if your language is downloaded. Otherwise your phone’s speech service does it, which may use the internet."
             else "Your phone’s speech service turns your speech into text, which may use the internet."), color = Soft,
         )
-        Text("What you say, and what Glide finds for you, goes to the AI service you chose. Your API key is stored encrypted on this phone.", color = Soft)
+        Text("With My laptop, what you say goes to your laptop, encrypted, and on to the agent it uses. With an API key, it goes to that AI service. Keys are stored encrypted on this phone.", color = Soft)
         Text("Glide never sends a message or places a call by itself. You press the last button.", color = Soft)
         OutlinedButton({ app.forget(); back() }, enabled = app.lines.isNotEmpty(), shape = CircleShape) { Text("Clear this conversation", color = if (app.lines.isEmpty()) Soft else Ink) }
         Spacer(Modifier.height(24.dp))

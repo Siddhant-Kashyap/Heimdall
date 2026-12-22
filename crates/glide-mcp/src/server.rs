@@ -10,7 +10,8 @@ use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::Response;
-use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::router::tool::{ToolRoute, ToolRouter};
+use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -25,6 +26,14 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use crate::rules::{Decision, Rules};
 use crate::screen::*;
 
+/// A tool that is carried out somewhere else, such as on a paired phone.
+#[derive(Debug, Clone)]
+pub struct RemoteTool {
+    pub name: String,
+    pub description: String,
+    pub schema: Value,
+}
+
 /// What the MCP tools need from the app.
 #[async_trait]
 pub trait Host: Send + Sync + 'static {
@@ -37,6 +46,13 @@ pub trait Host: Send + Sync + 'static {
     /// Ask the desktop shell to do something (screenshot, click, type, …).
     async fn screen(&self, _method: &str, _params: Value) -> Result<Value, String> {
         Err("Screen control is not available.".into())
+    }
+    /// More tools to offer next to Glide's own.
+    fn remote_tools(&self) -> Vec<RemoteTool> {
+        vec![]
+    }
+    async fn call_remote(&self, _name: &str, _args: Value) -> Result<String, String> {
+        Err("That tool is not available.".into())
     }
 }
 
@@ -96,7 +112,25 @@ pub async fn decide(rules: &Rules, host: &dyn Host, tool: &str, input: &Value) -
 #[tool_router(router = tool_router)]
 impl GlideTools {
     pub fn new(host: Arc<dyn Host>, rules: Arc<Rules>) -> Self {
-        Self { host, rules, last_shot: Default::default(), tool_router: Self::tool_router() }
+        let mut tool_router = Self::tool_router();
+        for t in host.remote_tools() {
+            // Never let a remote tool stand in for one of Glide's own.
+            if tool_router.has_route(&t.name) {
+                continue;
+            }
+            let schema = t.schema.as_object().cloned().unwrap_or_default();
+            let tool = rmcp::model::Tool::new(t.name.clone(), t.description, schema);
+            tool_router.add_route(ToolRoute::new_dyn(tool, move |ctx: ToolCallContext<'_, GlideTools>| {
+                let (host, name) = (ctx.service.host.clone(), t.name.clone());
+                let args = Value::Object(ctx.arguments.unwrap_or_default());
+                Box::pin(async move {
+                    let r = host.call_remote(&name, args.clone()).await;
+                    host.log_action(json!({"tool": name, "input": args, "allowed": true, "ok": r.is_ok()}));
+                    Ok(r.map_or_else(fail, done).into())
+                })
+            }));
+        }
+        Self { host, rules, last_shot: Default::default(), tool_router }
     }
 
     /// Decides one permission request. Returns the Claude Code permission-prompt JSON.

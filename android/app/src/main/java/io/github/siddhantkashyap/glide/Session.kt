@@ -1,7 +1,7 @@
 package io.github.siddhantkashyap.glide
 
 /** What the bubble shows. */
-enum class Mode { Idle, Listening, Thinking, Speaking, Problem }
+enum class Mode { Idle, Listening, Thinking, Speaking, Asking, Problem }
 
 data class Look(val mode: Mode = Mode.Idle, val text: String = "", val detail: String = "")
 
@@ -25,6 +25,9 @@ interface Voice {
 /** The AI. Implemented by the Rust core. */
 interface Brain {
     fun ask(text: String): Long
+    /** The user is about to say something: get ready. */
+    fun warm() = Unit
+    fun answer(question: Long, yes: Boolean) = Unit
     fun interrupt(heard: String, stop: Boolean)
     fun reset()
 }
@@ -33,6 +36,9 @@ sealed interface BrainEvent {
     data object Thinking : BrainEvent
     data class Activity(val text: String) : BrainEvent
     data class Sentence(val text: String) : BrainEvent
+    /** A risky step waits for a yes or no. */
+    data class Question(val id: Long, val text: String) : BrainEvent
+    data class QuestionOver(val id: Long) : BrainEvent
     data object Done : BrainEvent
     data class Failed(val message: String) : BrainEvent
 }
@@ -53,13 +59,18 @@ class Session(
     private var turn = 0L
     private var replying = false          // the AI has not finished this turn
     private var reply = ""
+    private var question: BrainEvent.Question? = null
+    private var unclear = false           // the answer was not a yes or a no, once
     private var listenId = 0              // makes late callbacks from an old recording harmless
 
     var look = Look()
         private set
 
     init {
-        voice.onQuiet = { if (!replying && look.mode == Mode.Speaking) set(Mode.Idle) }
+        voice.onQuiet = {
+            if (question != null) { if (look.mode == Mode.Asking && !answering) listenForAnswer() }
+            else if (!replying && look.mode == Mode.Speaking) set(Mode.Idle)
+        }
     }
 
     private fun set(mode: Mode, text: String = "", detail: String = "") {
@@ -67,9 +78,52 @@ class Session(
         show(look)
     }
 
+    /** The microphone is open for a yes or no. */
+    private var answering = false
+
+    /** The Yes and No buttons. */
+    fun answer(yes: Boolean) {
+        val q = question ?: return
+        closeQuestion()
+        brain()?.answer(q.id, yes)
+        said(true, if (yes) "Yes" else "No")
+        set(Mode.Thinking, if (yes) "Yes" else "No", "Thinking…")
+    }
+
+    private fun closeQuestion() {
+        question = null
+        unclear = false
+        if (answering) { answering = false; listenId++; ears.cancel() }
+        voice.stop()
+    }
+
+    private fun listenForAnswer() {
+        val q = question ?: return
+        val id = ++listenId
+        answering = true
+        val silent = { if (id == listenId) { listenId++; answering = false } }   // the buttons still work
+        ears.start(
+            onPartial = {},
+            onLevel = { if (id == listenId) level(it) },
+            onResult = {
+                if (id == listenId) {
+                    silent()
+                    val yes = yesOrNo(it)
+                    when {
+                        yes != null -> answer(yes)
+                        it.isNotBlank() && !unclear -> { unclear = true; set(Mode.Asking, q.text, "Say yes or no"); voice.say("Please say yes or no.") }
+                    }
+                }
+            },
+            onProblem = { silent() },
+        )
+    }
+
     /** A tap on the bubble: talk, finish talking, or cut in. */
     fun tap() {
         when (look.mode) {
+            // Hear the question no further; take the answer now.
+            Mode.Asking -> if (answering) ears.finish() else { voice.stop(); listenForAnswer() }
             Mode.Listening -> ears.finish()
             Mode.Thinking, Mode.Speaking -> { cutOff(stop = false); listen() }
             Mode.Idle, Mode.Problem -> listen()
@@ -80,21 +134,23 @@ class Session(
     fun stop() {
         listenId++
         ears.cancel()
-        if (look.mode == Mode.Thinking || look.mode == Mode.Speaking) cutOff(stop = true)
+        if (look.mode == Mode.Thinking || look.mode == Mode.Speaking || question != null) cutOff(stop = true)
         set(Mode.Idle)
     }
 
     /** Typed instead of spoken. */
     fun type(text: String) {
         if (text.isBlank()) return
+        question?.let { yesOrNo(text) }?.let { return answer(it) }
         listenId++
         ears.cancel()
-        if (look.mode == Mode.Thinking || look.mode == Mode.Speaking) cutOff(stop = false)
+        if (look.mode == Mode.Thinking || look.mode == Mode.Speaking || question != null) cutOff(stop = false)
         send(text.trim())
     }
 
     private fun listen() {
-        if (brain() == null) return set(Mode.Problem, NO_AI)
+        val b = brain() ?: return set(Mode.Problem, NO_AI)
+        b.warm()
         voice.stop()                      // an error can leave it talking
         val id = ++listenId
         set(Mode.Listening, "Listening…")
@@ -125,7 +181,12 @@ class Session(
         turn = b.ask(text)
     }
 
+    /** Stopping also answers an open question with no. */
     private fun cutOff(stop: Boolean) {
+        question?.let { brain()?.answer(it.id, false) }
+        question = null
+        unclear = false
+        answering = false
         val heard = voice.stop()
         replying = false
         turn = 0
@@ -136,7 +197,19 @@ class Session(
         if (from != turn) return
         when (e) {
             BrainEvent.Thinking -> Unit
-            is BrainEvent.Activity -> set(look.mode, look.text, e.text)
+            is BrainEvent.Activity -> if (question == null) set(look.mode, look.text, e.text)
+            is BrainEvent.Question -> {
+                closeQuestion()
+                question = e
+                said(false, e.text)
+                set(Mode.Asking, e.text, "Say yes or no")
+                voice.say(e.text)
+                if (!voice.busy) listenForAnswer()       // no speech on this phone
+            }
+            is BrainEvent.QuestionOver -> if (question?.id == e.id) {
+                closeQuestion()
+                set(Mode.Thinking, "No answer, so I won't", "Thinking…")
+            }
             is BrainEvent.Sentence -> {
                 reply = "$reply ${e.text}".trim()
                 said(false, e.text)
@@ -145,17 +218,34 @@ class Session(
             }
             BrainEvent.Done -> {
                 replying = false
+                question = null
                 if (!voice.busy) set(Mode.Idle)
             }
             is BrainEvent.Failed -> {
                 replying = false
+                if (question != null) closeQuestion()
                 set(Mode.Problem, e.message)
             }
         }
     }
 
     companion object {
-        const val NO_AI = "Add an API key in the Glide app first."
+        const val NO_AI = "Open the Glide app and choose its brain first."
+
+        private val YES = setOf("yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "proceed")
+        private val YES_ALL = setOf("do it", "go ahead", "please do", "go for it", "of course")
+        private val NO = setOf("no", "nope", "nah", "cancel", "stop", "don't", "dont", "never", "wait", "not")
+
+        /** Null when it is neither. "No" wins over "yes" ("yes, no wait"). */
+        fun yesOrNo(text: String): Boolean? {
+            val t = text.lowercase().replace('’', '\'').map { if (it.isLetter() || it == '\'') it else ' ' }.joinToString("").trim()
+            val words = t.split(Regex(" +"))
+            return when {
+                words.any { it in NO } -> false
+                words.any { it in YES } || YES_ALL.any { t.startsWith(it) } -> true
+                else -> null
+            }
+        }
 
         private val STOP = setOf("stop", "stop it", "stop that", "cancel", "never mind", "nevermind", "be quiet", "shut up")
 
