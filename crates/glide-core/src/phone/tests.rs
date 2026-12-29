@@ -192,3 +192,51 @@ async fn a_remote_without_tools_can_ask() {
     let s = rig.phones.sessions.lock().unwrap().values().next().cloned().unwrap();
     assert!(s.tools.is_empty());
 }
+
+/// The web remote end to end, through iroh's public relays: pair with a code, ask, answer a
+/// question. Needs the network, Node and `crates/glide-web/build.sh` to have run.
+#[tokio::test]
+#[ignore = "needs network, node and crates/glide-web/build.sh"]
+async fn glide_remote_pairs_and_talks_over_the_internet() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let pkg = root.join("target/glide-web-node");
+    assert!(pkg.join("glide_web.js").exists(), "run crates/glide-web/build.sh first");
+    let dir = std::env::temp_dir().join(format!("glide-phone-web-{}", std::process::id()));
+    let make: MakeAgent = Arc::new(|host, _| Box::pin(async move { Ok(Agent { backend: Box::new(Fake(host)), _keep: None }) }));
+    let phones = Phones::with(dir.join("phones.json"), Net::Internet, make, Box::new(|_| {})).await.unwrap();
+
+    let (events, mut rx) = unbounded_channel();
+    let (yes, answer) = oneshot::channel();
+    tokio::spawn({
+        let p = phones.clone();
+        async move { p.pair(events, answer).await }
+    });
+    let PairEvent::Code { words } = next(&mut rx).await else { panic!("no code") };
+    let node = tokio::process::Command::new("node")
+        .arg(root.join("crates/glide-web/tests/remote.cjs"))
+        .arg(&pkg)
+        .args(words.split_whitespace())
+        .output();
+    let mut node = tokio::spawn(async move { tokio::time::timeout(Duration::from_secs(120), node).await });
+    let asking = tokio::select! {
+        e = next(&mut rx) => e,
+        out = &mut node => {
+            let out = out.unwrap().expect("the remote took too long").unwrap();
+            panic!("the remote stopped before pairing: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        }
+    };
+    assert_eq!(asking, PairEvent::Asking { name: "Test remote".into() });
+    yes.send(true).unwrap();
+    assert_eq!(next(&mut rx).await, PairEvent::Paired { name: "Test remote".into() });
+
+    let out = node.await.unwrap().expect("the remote took too long").unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(text.contains("hi: you said hi"), "{text}");
+    assert!(text.contains("delete: confirmed: true"), "{text}");
+}
+
+async fn next(rx: &mut tokio::sync::mpsc::UnboundedReceiver<PairEvent>) -> PairEvent {
+    tokio::time::timeout(Duration::from_secs(60), rx.recv()).await.unwrap().unwrap()
+}

@@ -1,0 +1,22 @@
+[package]
+name = "glide-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Glide Remote's link to the computer, compiled to WebAssembly for the web app.
+# Build with ./build.sh; it also compiles natively so the workspace builds as a whole.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glide-link = { path = "../glide-link" }
+serde_json.workspace = true
+anyhow.workspace = true
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+n0-future = "0.3"
+# Only channels: they need no runtime, so they work in the browser.
+tokio = { version = "1", default-features = false, features = ["sync"] }
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
