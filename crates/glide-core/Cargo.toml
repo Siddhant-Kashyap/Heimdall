@@ -22,6 +22,7 @@ glide-link.workspace = true
 
 futures-util = "0.3"
 axum = { version = "0.8", features = ["ws"] }
+gethostname = "1"
 
 [dev-dependencies]
 async-trait.workspace = true
