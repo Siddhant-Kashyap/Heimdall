@@ -388,8 +388,13 @@ async fn real_agent(cfg: &Config, host: Arc<PhoneHost>, tools: Vec<String>) -> R
     let mcp = glide_mcp::start(host.clone(), glide_mcp::Rules::new(paths::home())).await?;
     let file = paths::runtime_dir().join(format!("glide-mcp-{}-phone{}.json", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
     let file = TempFile(write_private(&file, &mcp.claude_config().to_string())?);
-    let backend = crate::make_backend(cfg, &mcp, &file.0, host, prompt::PHONE_PROMPT, &tools)?;
+    let backend = crate::make_backend(cfg, &mcp, &file.0, host.clone(), prompt_for(&host.tools), &tools)?;
     Ok(Agent { backend, _keep: Some((mcp, file)) })
+}
+
+/// A phone offers tools of its own; Glide Remote offers none and only controls this computer.
+fn prompt_for(tools: &[RemoteTool]) -> &'static str {
+    if tools.is_empty() { prompt::REMOTE_PROMPT } else { prompt::PHONE_PROMPT }
 }
 
 pub fn computer_name() -> String {
