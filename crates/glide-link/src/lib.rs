@@ -5,6 +5,8 @@
 
 mod code;
 pub mod pair;
+// The phone app's side, which runs the laptop's AI as a backend. Not in the browser remote.
+#[cfg(not(wasm_browser))]
 mod phone;
 pub mod proto;
 
@@ -17,6 +19,7 @@ use iroh::{Endpoint, EndpointAddr, RelayMode};
 pub use code::Code;
 pub use iroh::endpoint::Connection as LinkConnection;
 pub use iroh::{Endpoint as LinkEndpoint, EndpointId, SecretKey};
+#[cfg(not(wasm_browser))]
 pub use phone::{Answers, LaptopBackend, Side};
 
 pub const PAIR_ALPN: &[u8] = b"glide/pair/1";
@@ -44,8 +47,8 @@ impl Net {
                 Net::Internet => Endpoint::builder(presets::N0),
                 Net::Direct(_) => Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled),
             };
-            let bind = tokio::spawn(b.secret_key(key.clone()).alpns(vec![alpn.to_vec()]).bind());
-            match tokio::time::timeout(BIND, bind).await {
+            let bind = n0_future::task::spawn(b.secret_key(key.clone()).alpns(vec![alpn.to_vec()]).bind());
+            match n0_future::time::timeout(BIND, bind).await {
                 Ok(r) => return Ok(r??),
                 Err(_) => tracing::warn!("opening the network is stuck; trying again"),
             }

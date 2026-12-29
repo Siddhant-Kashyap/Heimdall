@@ -1,7 +1,9 @@
 //! Messages between phone and laptop: a 4-byte length, then JSON.
 
 use anyhow::{bail, Context, Result};
-use glide_backends::{BackendEvent, HostTool};
+#[cfg(not(wasm_browser))]
+use glide_backends::HostTool;
+use glide_shared::event::BackendEvent;
 use iroh::endpoint::{RecvStream, SendStream};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -15,6 +17,7 @@ pub struct Tool {
     pub schema: Value,
 }
 
+#[cfg(not(wasm_browser))]
 impl From<HostTool> for Tool {
     fn from(t: HostTool) -> Self {
         Tool { name: t.name, description: t.description, schema: t.schema }

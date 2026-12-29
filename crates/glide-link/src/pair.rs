@@ -2,11 +2,14 @@
 //! phone goes there and proves it knows the code; the laptop's user says yes; then each
 //! side remembers the other's permanent key.
 
+#[cfg(not(wasm_browser))]
 use std::future::Future;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
-use iroh::{Endpoint, EndpointId, SecretKey};
+#[cfg(not(wasm_browser))]
+use iroh::Endpoint;
+use iroh::{EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 
 use crate::proto::{read, write};
@@ -16,6 +19,7 @@ use crate::{clean_name, Code, Net, PAIR_ALPN};
 pub const CODE_LIFE: Duration = Duration::from_secs(300);
 const CONNECT: Duration = Duration::from_secs(25);
 /// Wrong attempts before the code is thrown away.
+#[cfg(not(wasm_browser))]
 const TRIES: usize = 5;
 
 #[derive(Serialize, Deserialize)]
@@ -39,6 +43,7 @@ pub struct Peer {
 
 /// Laptop: waits for one phone that knows the code. `ask` puts the question to the user.
 /// `me` is this laptop's permanent identity.
+#[cfg(not(wasm_browser))]
 pub async fn host<F, Fut>(ep: &Endpoint, proof: [u8; 32], me: Peer, ask: F) -> Result<Peer>
 where
     F: FnOnce(String) -> Fut,
@@ -83,19 +88,23 @@ where
 /// Phone: pairs with the laptop showing this code. `me` is this phone's permanent key.
 pub async fn join(net: &Net, code: &Code, me: SecretKey, my_name: &str) -> Result<Peer> {
     let c = code.clone();
+    // Slow on purpose (about 0.3 s). Natively it runs off the async threads; the browser has no others.
+    #[cfg(not(wasm_browser))]
     let keys = tokio::task::spawn_blocking(move || c.keys()).await??;
+    #[cfg(wasm_browser)]
+    let keys = c.keys()?;
     tracing::info!("pairing: opening the network");
     let ep = net.endpoint(me, PAIR_ALPN).await.context("I can't use the network.")?;
     tracing::info!("pairing: looking for the laptop");
     let result = async {
-        let conn = tokio::time::timeout(CONNECT, ep.connect(net.addr(keys.meeting.public()), PAIR_ALPN))
+        let conn = n0_future::time::timeout(CONNECT, ep.connect(net.addr(keys.meeting.public()), PAIR_ALPN))
             .await
             .ok()
             .and_then(|r| r.map_err(|e| tracing::info!("pairing: {e:#}")).ok())
             .ok_or_else(|| anyhow!("I can't find your laptop. Check the words, and that both devices are online."))?;
         let (mut send, mut recv) = conn.open_bi().await?;
         write(&mut send, &Knock { proof: keys.proof, name: my_name.into() }).await?;
-        let w: Welcome = tokio::time::timeout(CODE_LIFE, read(&mut recv))
+        let w: Welcome = n0_future::time::timeout(CODE_LIFE, read(&mut recv))
             .await
             .ok()
             .and_then(|r| r.ok())

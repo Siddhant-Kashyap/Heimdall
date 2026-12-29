@@ -1699,6 +1699,7 @@ dependencies = [
  "axum",
  "futures-util",
  "glide-mcp",
+ "glide-shared",
  "image",
  "reqwest 0.12.28",
  "serde",
@@ -1756,9 +1757,12 @@ dependencies = [
  "anyhow",
  "argon2",
  "async-trait",
- "getrandom 0.3.4",
+ "cfg_aliases",
+ "getrandom 0.4.4",
  "glide-backends",
+ "glide-shared",
  "iroh",
+ "n0-future",
  "serde",
  "serde_json",
  "tokio",
@@ -1804,6 +1808,9 @@ dependencies = [
 [[package]]
 name = "glide-shared"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "glide-voice"
