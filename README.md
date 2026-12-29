@@ -63,6 +63,22 @@ How it stays in bounds:
 - It recognises risky buttons by the names apps give them. An app that names a button misleadingly could get past that, so watch it with money and messages.
 - Some apps, such as banking apps, may refuse to work while an accessibility service is on, or hide their screens from it.
 
+## Glide Remote: any phone or browser (early test version)
+
+Glide Remote is a web app that controls your computer from an iPhone, an Android phone or any browser. Nothing to install from a store. Everything you ask happens on the computer; the remote can't touch the phone it runs on.
+
+1. On the computer, run `glide pair`. It shows four words.
+2. Open **[Glide Remote](https://siddhant-kashyap.github.io/Heimdall/remote/)**, type the four words and tap **Pair**.
+3. Back on the computer, answer `y`.
+
+To keep it on your home screen: in Safari, **Share → Add to Home Screen**; in Chrome, **⋮ → Add to Home screen** or **Install app**.
+
+Type a request, or hold the microphone button and speak, and Glide answers out loud. Risky steps, such as deleting a file, ask **Yes / No** on the remote first. The computer has to be on and awake.
+
+- Speaking uses the browser's own speech recognition, so Chrome sends your voice to Google. On iPhone it may not work in the home-screen app; type instead for now.
+- The browser keeps the remote's key, so anyone who can use that browser can use the remote. **⋯ → Forget this computer** removes it from the browser; `glide unpair "<name>"` cuts it off on the computer.
+- In a browser, all traffic goes through [iroh](https://www.iroh.computer)'s public relays, encrypted end to end, which adds about a third of a second each way.
+
 ## Install and run
 
 ### What you need
