@@ -27,12 +27,15 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - name: Speech engine libraries
-        # The build cache keeps sherpa-onnx-sys's build output but not the libraries it
-        # downloaded into target/sherpa-onnx-prebuilt: when they're gone, make it fetch again.
+        # The build cache keeps sherpa-onnx-sys's build output, and folders under
+        # target/sherpa-onnx-prebuilt, but can lose the libraries it downloaded there: when
+        # they're gone, make it fetch them again.
         shell: bash
         run: |
-          if [ ! -d target/sherpa-onnx-prebuilt ]; then
-            rm -rf target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-* \
+          if ! find target/sherpa-onnx-prebuilt -name '*sherpa-onnx-c-api*' -print -quit 2>/dev/null | grep -q .; then
+            echo "fetching the speech engine libraries again"
+            rm -rf target/sherpa-onnx-prebuilt \
+                   target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-* \
                    target/*/*/build/sherpa-onnx-sys-* target/*/*/.fingerprint/sherpa-onnx-sys-*
           fi
       - name: System packages

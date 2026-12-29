@@ -10,8 +10,10 @@ pub fn config_file() -> PathBuf {
     config_dir().join("config.toml")
 }
 
+/// Models and logs: the same folder as data_dir on Linux and macOS, %LOCALAPPDATA% (not the
+/// roaming profile) on Windows.
 pub fn data_dir() -> PathBuf {
-    dirs::data_dir().unwrap_or_else(|| home().join(".local/share")).join("glide")
+    dirs::data_local_dir().unwrap_or_else(|| home().join(".local/share")).join("glide")
 }
 
 pub fn models_dir() -> PathBuf {

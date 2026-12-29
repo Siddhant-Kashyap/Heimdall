@@ -1,6 +1,6 @@
 # Glide
 
-Talk to your Linux computer; the AI agent you already have does the work.
+Talk to your computer; the AI agent you already have does the work. Linux first; macOS and Windows in early testing.
 
 **[See it in pictures on the website →](https://siddhant-kashyap.github.io/Heimdall/)**
 
@@ -79,7 +79,50 @@ Type a request, or hold the microphone button and speak, and Glide answers out l
 - The browser keeps the remote's key, so anyone who can use that browser can use the remote. **⋯ → Forget this computer** removes it from the browser; `glide unpair "<name>"` cuts it off on the computer.
 - In a browser, all traffic goes through [iroh](https://www.iroh.computer)'s public relays, encrypted end to end, which adds about a third of a second each way.
 
-## Install and run
+## On a Mac or a Windows PC (early test version)
+
+Glide on macOS and Windows listens only when you press its shortcut: there's no wake word and no talking over it. It sits in the menu bar (Mac) or the notification area (Windows), and [Glide Remote](#glide-remote-any-phone-or-browser-early-test-version) works with it as on Linux. Screen control uses the system's accessibility interface (the Accessibility API on a Mac, UI Automation on Windows) with screenshots as the fallback, and the same safety checks apply.
+
+| Do this | Mac | Windows |
+|---|---|---|
+| talk | **Option+Space** | **Ctrl+Alt+G** |
+| stop | **Shift+Option+Space** | **Shift+Ctrl+Alt+G** |
+
+Change them with `shortcut` and `stop_shortcut` under `[voice]` in the config file.
+
+### Install from a release
+
+Once a release is published:
+
+```sh
+# Mac (Apple Silicon or Intel)
+brew install siddhant-kashyap/glide/glide
+glide setup                    # speech model, then helps you choose and install an agent
+brew services start glide      # starts Glide now and at every login
+```
+
+```powershell
+# Windows 10 or 11, in PowerShell
+irm https://siddhant-kashyap.github.io/Heimdall/install.ps1 | iex
+```
+
+On a Mac, allow Glide when macOS asks about the **microphone**, **Accessibility** (to click and type) and **Screen Recording** (to see the screen). `glide status` lists anything still missing.
+
+### Or build it yourself
+
+You need Rust ([rustup.rs](https://rustup.rs)) and a C toolchain: on a Mac, `xcode-select --install`; on Windows, Visual Studio Build Tools with "Desktop development with C++". Then:
+
+```sh
+git clone https://github.com/Siddhant-Kashyap/Heimdall.git
+cd Heimdall
+cargo build --release
+./target/release/glide setup
+./target/release/glide install     # Mac: a LaunchAgent; Windows: starts at sign-in, no console window
+```
+
+On Windows, run the same with `.\target\release\glide.exe`. The log is in `~/Library/Logs/glide.log` on a Mac and `%LOCALAPPDATA%\glide\glide.log` on Windows.
+
+## Install and run on Linux
 
 ### What you need
 
@@ -160,7 +203,7 @@ glide use api --url https://openrouter.ai/api/v1 --model MODEL --key-env OPENROU
 systemctl --user restart glide     # needed after each switch
 ```
 
-Glide runs in the background, so it does not see keys exported in `~/.bashrc`. Put the key in `~/.config/environment.d/glide.conf` as `OPENROUTER_API_KEY=...`, then log out and back in.
+Or let `glide setup --agent` walk you through it: it installs Claude Code, Codex or Ollama if you say yes, and keeps an API key in your system keychain (GNOME Keyring, the macOS Keychain or Windows Credential Manager), where the background daemon can read it. With `--key-env`, the key comes from that environment variable instead; Glide runs in the background, so it doesn't see keys exported in `~/.bashrc`: put the key in `~/.config/environment.d/glide.conf` as `OPENROUTER_API_KEY=...`, then log out and back in.
 
 ### If something does not work
 
@@ -199,7 +242,7 @@ sites = [{ name = "X", url = "https://x.com", glyph = "𝕏" }, { name = "YouTub
 
 ## Status
 
-Linux (GNOME, Wayland) works today. Planned next: a desktop app for settings and history, then macOS. An early Android app is available; next it gets a small offline mode.
+Linux (GNOME, Wayland) works today. macOS and Windows build and pass their tests on every change and are being tested on real machines. Planned next: a floating status island on macOS and Windows, then a desktop app for settings and history. An early Android app is available; next it gets a small offline mode.
 
 Tests: `cargo test --workspace` and `node immersive/gestures.test.mjs`. The design is in `docs/superpowers/specs/`.
 
