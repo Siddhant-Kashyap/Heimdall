@@ -2,7 +2,8 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: [site/**, .github/workflows/pages.yml]
+    # The site, and the Rust that Glide Remote (site/remote) is built from.
+    paths: [site/**, crates/glide-web/**, crates/glide-link/**, crates/glide-shared/**, Cargo.lock, .github/workflows/pages.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +18,21 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: glide-web
+      - name: Tools for the WebAssembly build
+        run: |
+          # ring needs clang for the wasm target; wasm-bindgen-cli must match Cargo.lock.
+          command -v clang || sudo apt-get install -y clang
+          v=$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/[^0-9.]/,""); print}' Cargo.lock)
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/wasm-bindgen-$v-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - name: Build Glide Remote's link
+        run: crates/glide-web/build.sh site/remote/pkg
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
