@@ -2087,6 +2087,7 @@ dependencies = [
  "glide-core",
  "glide-tray",
  "glide-voice",
+ "libc",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -2095,6 +2096,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "windows 0.61.3",
 ]
 
 [[package]]

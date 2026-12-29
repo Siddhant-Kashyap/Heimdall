@@ -32,7 +32,12 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Run Glide in the background, keeping the agent warm.
-    Daemon,
+    Daemon {
+        /// Append everything the daemon prints to this file (used when it starts at sign-in
+        /// on Windows, where there is no terminal).
+        #[arg(long)]
+        log_file: Option<std::path::PathBuf>,
+    },
     /// Send a command as text (uses the daemon if running, otherwise runs once).
     Say {
         /// Do not speak the reply (only when running without the daemon).
@@ -125,7 +130,11 @@ enum Cmd {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let default_log = if matches!(cli.cmd, Cmd::Daemon) { "info,iroh=error,noq=error,symphonia=warn,symphonia_core=warn,symphonia_bundle_mp3=warn" } else { "warn" };
+    let to_file = matches!(&cli.cmd, Cmd::Daemon { log_file: Some(_) });
+    if let Cmd::Daemon { log_file: Some(path) } = &cli.cmd {
+        log_to(path)?;
+    }
+    let default_log = if matches!(cli.cmd, Cmd::Daemon { .. }) { "info,iroh=error,noq=error,symphonia=warn,symphonia_core=warn,symphonia_bundle_mp3=warn" } else { "warn" };
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -133,14 +142,41 @@ fn main() -> Result<()> {
         )
         .with_writer(std::io::stderr)
         .with_target(false)
+        .with_ansi(!to_file)
         .init();
     let tokio = tokio::runtime::Runtime::new()?;
     // On macOS and Windows the tray and shortcuts own the main thread; the daemon runs beside.
     #[cfg(any(target_os = "macos", windows))]
-    if matches!(cli.cmd, Cmd::Daemon) {
+    if matches!(cli.cmd, Cmd::Daemon { .. }) {
         return desktop_daemon(tokio);
     }
     tokio.block_on(run(cli))
+}
+
+/// Sends this process's stderr (logs and activity) to the end of `path`.
+fn log_to(path: &std::path::Path) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let f = std::fs::OpenOptions::new().create(true).append(true).open(path).with_context(|| format!("opening {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: both descriptors are open; stderr is replaced atomically.
+        anyhow::ensure!(unsafe { libc::dup2(f.as_raw_fd(), 2) } == 2, "could not log to {}", path.display());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::IntoRawHandle;
+        use windows::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
+        // Rust looks the handle up on every write, so eprintln! and println! follow it.
+        let h = windows::Win32::Foundation::HANDLE(f.into_raw_handle());
+        unsafe {
+            SetStdHandle(STD_ERROR_HANDLE, h).context("logging")?;
+            SetStdHandle(STD_OUTPUT_HANDLE, h).context("logging")?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -170,7 +206,7 @@ fn desktop_daemon(tokio: tokio::runtime::Runtime) -> Result<()> {
 
 async fn run(cli: Cli) -> Result<()> {
     match cli.cmd {
-        Cmd::Daemon => daemon(None).await,
+        Cmd::Daemon { .. } => daemon(None).await,
         Cmd::Say { no_voice, local, text } => say(text.join(" "), !no_voice, local).await,
         Cmd::Toggle => simple(Request::Toggle).await,
         Cmd::Listen { wav } => listen(wav).await,

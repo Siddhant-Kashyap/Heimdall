@@ -44,6 +44,11 @@ pub async fn run() -> Result<()> {
         }
         _ => println!("✗ Claude Code not found. Install it, then run `claude` once to log in."),
     }
-    println!("\nNext:  glide hotkeys   (then start `glide daemon` and press {})", cfg.voice.hotkey);
+    if cfg!(target_os = "linux") {
+        println!("\nNext:  glide hotkeys   (then start `glide daemon` and press {})", cfg.voice.hotkey);
+    } else {
+        let (talk, _) = crate::tray::shortcuts(&cfg);
+        println!("\nNext:  glide install   (Glide starts now and at every sign-in; press {} to talk)", glide_tray::shortcut_label(&talk));
+    }
     Ok(())
 }
