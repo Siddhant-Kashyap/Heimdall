@@ -12,6 +12,7 @@ pub mod paths;
 pub mod phone;
 pub mod prompt;
 pub mod runtime;
+pub mod secrets;
 pub mod shell;
 pub mod voice_in;
 pub mod wake;
@@ -105,8 +106,9 @@ fn make_backend(
                 "openai" | "" => ApiKind::OpenAi,
                 other => anyhow::bail!("unknown api kind `{other}` (choose: openai, anthropic)"),
             };
+            // A variable named in the config wins; otherwise the key stored by `glide setup`.
             let api_key = if a.api_key_env.is_empty() {
-                None
+                secrets::api_key(&a.base_url)
             } else {
                 Some(std::env::var(&a.api_key_env).map_err(|_| {
                     anyhow::anyhow!("environment variable {} (the API key) is not set", a.api_key_env)
@@ -131,7 +133,7 @@ fn make_backend(
 }
 
 /// Writes a file only the current user can read.
-fn write_private(path: &std::path::Path, contents: &str) -> anyhow::Result<std::path::PathBuf> {
+pub(crate) fn write_private(path: &std::path::Path, contents: &str) -> anyhow::Result<std::path::PathBuf> {
     use std::io::Write;
     let _ = std::fs::remove_file(path);
     let mut opts = std::fs::OpenOptions::new();

@@ -6,6 +6,7 @@ mod download;
 mod print;
 mod pair;
 mod setup;
+mod agents;
 mod tray;
 
 use std::path::Path;
@@ -71,8 +72,12 @@ enum Cmd {
     Stop,
     /// Show whether Glide is running and busy.
     Status,
-    /// Install the speech engine and write a default config.
-    Setup,
+    /// Download the speech models, write a default config, and choose the agent.
+    Setup {
+        /// Choose the agent again even if the current one works.
+        #[arg(long)]
+        agent: bool,
+    },
     /// Install for everyday use: ~/.local/bin, background daemon at login, shortcuts.
     Install,
     /// Install the notch (the small status island under the top bar).
@@ -214,7 +219,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Confirm { answer } => simple(Request::Answer { yes: answer == "yes" }).await,
         Cmd::Stop => simple(Request::Stop).await,
         Cmd::Status => simple(Request::Status).await,
-        Cmd::Setup => setup::run().await,
+        Cmd::Setup { agent } => setup::run(agent).await,
         Cmd::Voice { name } => voice_cmd(name).await,
         Cmd::Immersive { off, toggle } => {
             use glide_core::immersive::Action;

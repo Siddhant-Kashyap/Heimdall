@@ -26,6 +26,7 @@ reqwest = { version = "0.12", default-features = false, features = ["stream", "r
 futures-util = "0.3"
 bzip2 = "0.6"
 tar = "0.4"
+rpassword = "7"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

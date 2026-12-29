@@ -83,7 +83,8 @@ pub struct ApiSection {
     pub kind: String,
     pub base_url: String,
     pub model: String,
-    /// Name of the environment variable holding the API key (empty = no key, e.g. Ollama).
+    /// Name of an environment variable holding the API key. Empty = the key `glide setup`
+    /// stored in the keychain for this base_url, if any (none for Ollama).
     pub api_key_env: String,
     pub max_steps: usize,
 }
