@@ -1,0 +1,73 @@
+name: Release
+# Push a tag like v0.1.0 to build Glide for each system and publish a GitHub Release with
+# the archives, their SHA-256 sums and the Homebrew formula for them.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          # The oldest supported Ubuntu, so the binary runs on older glibc too.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - name: Build
+        run: cargo build --release -p glide-cli --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          name="glide-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir -p dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "target/${{ matrix.target }}/release/glide.exe" dist/
+            (cd dist && 7z a -tzip "$name.zip" glide.exe >/dev/null && rm glide.exe)
+          else
+            tar -czf "dist/$name.tar.gz" -C "target/${{ matrix.target }}/release" glide
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums and the Homebrew formula
+        run: |
+          cd dist
+          for f in glide-*; do sha256sum "$f" > "$f.sha256"; done
+          sum() { cut -d' ' -f1 "glide-${GITHUB_REF_NAME}-$1.tar.gz.sha256"; }
+          version="${GITHUB_REF_NAME#v}"
+          sed -e "s/@VERSION@/${version}/g" -e "s/@TAG@/${GITHUB_REF_NAME}/g" \
+              -e "s/@SHA_ARM@/$(sum aarch64-apple-darwin)/" -e "s/@SHA_INTEL@/$(sum x86_64-apple-darwin)/" \
+              ../packaging/homebrew/glide.rb.in > glide.rb
+          ls -l
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Glide $GITHUB_REF_NAME" --notes-file packaging/release-notes.md --prerelease
