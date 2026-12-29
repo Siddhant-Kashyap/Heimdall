@@ -149,6 +149,12 @@ fn main() -> Result<()> {
         .with_target(false)
         .with_ansi(!to_file)
         .init();
+    if matches!(cli.cmd, Cmd::Daemon { .. }) {
+        // Started at login, the daemon gets a bare PATH: add where agents usually live.
+        // (Still one thread here, so changing the environment is safe.)
+        let extra = glide_backends::user_program_dirs(&paths::home());
+        std::env::set_var("PATH", glide_backends::extended_path(&std::env::var_os("PATH").unwrap_or_default(), &extra));
+    }
     let tokio = tokio::runtime::Runtime::new()?;
     // On macOS and Windows the tray and shortcuts own the main thread; the daemon runs beside.
     #[cfg(any(target_os = "macos", windows))]
