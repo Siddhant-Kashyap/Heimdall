@@ -10,6 +10,8 @@ use crate::ipc::{PairAnswer, Reply, Request};
 use crate::{connect, write_json};
 
 const NOT_RUNNING: &str = "Glide isn't running. Start it with: systemctl --user start glide";
+/// Glide Remote, the web app that controls this computer from any phone or browser.
+const REMOTE_URL: &str = "https://siddhant-kashyap.github.io/Heimdall/remote/";
 
 pub async fn pair() -> Result<()> {
     let Some(stream) = connect().await else { bail!(NOT_RUNNING) };
@@ -24,7 +26,7 @@ pub async fn pair() -> Result<()> {
         };
         match ev {
             PairEvent::Code { words } => println!(
-                "\nIn Glide on your phone, choose My laptop and type these four words:\n\n    {words}\n\nThe code works once, for 5 minutes. Waiting for your phone…"
+                "\nType these four words into Glide on your phone (choose My laptop),\nor into Glide Remote ({REMOTE_URL}):\n\n    {words}\n\nThe code works once, for 5 minutes. Waiting…"
             ),
             PairEvent::Asking { name } => {
                 print!("\nPair with \"{name}\"? It will be able to use this computer's agent. [y/N] ");
@@ -44,7 +46,7 @@ pub async fn pair() -> Result<()> {
                 }
             }
             PairEvent::Paired { name } => {
-                println!("✓ Paired with {name}. Keep this computer on and awake to use it from your phone.");
+                println!("✓ Paired with {name}. Keep this computer on and awake to use it from there.");
                 // The key reader would hold the process open.
                 std::process::exit(0);
             }

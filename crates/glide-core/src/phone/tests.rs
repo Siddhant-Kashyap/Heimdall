@@ -62,13 +62,18 @@ impl Rig {
 
     /// Trusts a new phone, as pairing would, and connects it.
     async fn phone(&self, trusted: bool, side: Arc<dyn Fn(Side) + Send + Sync>) -> LaptopBackend {
+        self.device(trusted, side, Arc::new(FakePhone)).await
+    }
+
+    /// Like `phone`, offering `tools` (none for Glide Remote).
+    async fn device(&self, trusted: bool, side: Arc<dyn Fn(Side) + Send + Sync>, tools: Arc<dyn ToolHost>) -> LaptopBackend {
         let key = glide_link::new_key();
         if trusted {
             self.phones.trusted.lock().unwrap().phones.push(Phone { id: key.public().to_string(), name: "Pixel".into() });
         }
         self.phones.open().await.unwrap();
         let addr = self.phones.endpoint.lock().await.as_ref().unwrap().addr();
-        LaptopBackend::new(Net::Direct(Some(addr.clone())), key, addr.id, Arc::new(FakePhone), side)
+        LaptopBackend::new(Net::Direct(Some(addr.clone())), key, addr.id, tools, side)
     }
 }
 
@@ -156,4 +161,34 @@ fn shows_only_what_was_said() {
     c.started(1, "first", 0);
     c.cut(glide_shared::convo::Cut::Interrupted, "");
     assert_eq!(said(&c.compose("second")), "second");
+}
+
+#[test]
+fn a_device_without_tools_gets_the_remote_prompt() {
+    let remote = PhoneHost::new(vec![]);
+    assert_eq!(prompt_for(&remote.tools), prompt::REMOTE_PROMPT);
+    let phone = PhoneHost::new(vec![Tool { name: "open_app".into(), description: "Open an app".into(), schema: json!({"type": "object"}) }]);
+    assert_eq!(prompt_for(&phone.tools), prompt::PHONE_PROMPT);
+}
+
+/// Glide Remote offers no tools: it only talks to this computer's agent.
+struct NoTools;
+#[async_trait]
+impl ToolHost for NoTools {
+    fn tools(&self) -> Vec<HostTool> {
+        vec![]
+    }
+    async fn call(&self, _: &str, _: &Value) -> (Vec<Part>, bool) {
+        (vec![Part::Text("no such tool".into())], true)
+    }
+}
+
+#[tokio::test]
+async fn a_remote_without_tools_can_ask() {
+    let rig = Rig::new("remote").await;
+    let mut r = rig.device(true, Arc::new(|_| {}), Arc::new(NoTools)).await;
+    assert_eq!(ask(&mut r, "hi").await, "you said hi");
+    // Its session offers the agent no device tools.
+    let s = rig.phones.sessions.lock().unwrap().values().next().cloned().unwrap();
+    assert!(s.tools.is_empty());
 }
