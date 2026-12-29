@@ -6,6 +6,7 @@ mod download;
 mod print;
 mod pair;
 mod setup;
+mod tray;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -122,8 +123,7 @@ enum Cmd {
     },
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     let cli = Cli::parse();
     let default_log = if matches!(cli.cmd, Cmd::Daemon) { "info,iroh=error,noq=error,symphonia=warn,symphonia_core=warn,symphonia_bundle_mp3=warn" } else { "warn" };
     tracing_subscriber::fmt()
@@ -134,8 +134,43 @@ async fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .with_target(false)
         .init();
+    let tokio = tokio::runtime::Runtime::new()?;
+    // On macOS and Windows the tray and shortcuts own the main thread; the daemon runs beside.
+    #[cfg(any(target_os = "macos", windows))]
+    if matches!(cli.cmd, Cmd::Daemon) {
+        return desktop_daemon(tokio);
+    }
+    tokio.block_on(run(cli))
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn desktop_daemon(tokio: tokio::runtime::Runtime) -> Result<()> {
+    let cfg = Config::load()?;
+    let (talk, stop) = tray::shortcuts(&cfg);
+    let (act_tx, act_rx) = tokio::sync::mpsc::unbounded_channel();
+    let spawner = tokio.handle().clone();
+    let start = move |handle: glide_tray::Handle| {
+        spawner.spawn(async move {
+            if let Err(e) = daemon(Some(tray::Link { handle: handle.clone(), actions: act_rx })).await {
+                eprintln!("Error: {e:#}");
+            }
+            handle.quit();
+        });
+    };
+    // The runtime lives as long as the event loop, which holds this closure.
+    let on_action = move |a| {
+        let _ = &tokio;
+        let _ = act_tx.send(a);
+    };
+    match glide_tray::run(&talk, &stop, start, on_action) {
+        Ok(never) => match never {},
+        Err(e) => bail!(e),
+    }
+}
+
+async fn run(cli: Cli) -> Result<()> {
     match cli.cmd {
-        Cmd::Daemon => daemon().await,
+        Cmd::Daemon => daemon(None).await,
         Cmd::Say { no_voice, local, text } => say(text.join(" "), !no_voice, local).await,
         Cmd::Toggle => simple(Request::Toggle).await,
         Cmd::Listen { wav } => listen(wav).await,
@@ -202,12 +237,15 @@ async fn main() -> Result<()> {
 
 // ---------- host side ----------
 
-async fn daemon() -> Result<()> {
+/// `tray`: the tray and shortcuts, on macOS and Windows.
+async fn daemon(tray: Option<tray::Link>) -> Result<()> {
     let mut listener = local::Listener::bind().await?;
     let cfg = Config::load()?;
     let rt = build_runtime(&cfg, true, true).await?;
+    let quit = tray.map(|t| t.start(&rt));
     eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), local::address());
-    let _wake = if cfg.voice.wake_words.is_empty() {
+    // Always-on listening is for Linux only; elsewhere the shortcut starts listening.
+    let _wake = if cfg.voice.wake_words.is_empty() || !cfg!(target_os = "linux") {
         None
     } else {
         let setup = glide_core::wake::WakeSetup {
@@ -249,9 +287,18 @@ async fn daemon() -> Result<()> {
         }
     });
 
+    // Quit from the tray menu; without a tray, never.
+    let quit = async move {
+        match quit {
+            Some(rx) => drop(rx.await),
+            None => std::future::pending::<()>().await,
+        }
+    };
+    tokio::pin!(quit);
     loop {
         tokio::select! {
             _ = terminated() => break,
+            _ = &mut quit => break,
             conn = listener.accept() => {
                 let stream = conn?;
                 let (rt, phones) = (rt.clone(), phones.clone());

@@ -13,6 +13,7 @@ glide-core.workspace = true
 glide-voice.workspace = true
 dirs.workspace = true
 glide-backends.workspace = true
+glide-tray = { path = "../crates/glide-tray" }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

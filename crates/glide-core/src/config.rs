@@ -139,6 +139,11 @@ pub struct VoiceConfig {
     pub hotkey: String,
     /// Stop hotkey.
     pub stop_hotkey: String,
+    /// macOS and Windows: the talk shortcut, e.g. "alt+Space" or "ctrl+alt+KeyG".
+    /// Empty = Option+Space on a Mac, Ctrl+Alt+G on Windows.
+    pub shortcut: String,
+    /// macOS and Windows: the stop shortcut. Empty = the talk shortcut with Shift.
+    pub stop_shortcut: String,
     /// Speech model folder name inside the models directory.
     pub stt_model: String,
     pub stt_threads: i32,
@@ -161,6 +166,8 @@ impl Default for VoiceConfig {
         Self {
             hotkey: "<Super>g".into(),
             stop_hotkey: "<Shift><Super>g".into(),
+            shortcut: String::new(),
+            stop_shortcut: String::new(),
             stt_model: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8".into(),
             stt_threads: 4,
             end_silence_ms: 700,

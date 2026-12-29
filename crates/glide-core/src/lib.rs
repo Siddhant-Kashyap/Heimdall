@@ -50,7 +50,8 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
     let rt = Runtime::start_with_voice(backend, tts, voice);
     host.attach(&rt);
     rt.keep_mcp(mcp);
-    if listen && cfg.voice.barge_in {
+    // Talking over Glide needs PipeWire's echo canceller: Linux only.
+    if listen && cfg.voice.barge_in && cfg!(target_os = "linux") {
         barge::start(
             &rt,
             barge::BargeSetup {

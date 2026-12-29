@@ -1,0 +1,12 @@
+[package]
+name = "glide-tray"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Glide's menu-bar / tray icon and global shortcut on macOS and Windows. Empty on Linux,
+# where GNOME (the notch and its shortcuts) does this job.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+tao = { version = "0.38", default-features = false }
+tray-icon = "0.29"
+global-hotkey = "0.11"
