@@ -92,19 +92,16 @@ Type a request, or hold the microphone button and speak, and Glide answers out l
 
 ```sh
 sudo apt update
-sudo apt install -y git curl bzip2 build-essential pkg-config libasound2-dev pipewire-bin libspa-0.2-modules
+sudo apt install -y git curl build-essential pkg-config libasound2-dev pipewire-bin libspa-0.2-modules
 ```
 
-### 2. Install Rust and uv
-
-Rust builds Glide; [uv](https://docs.astral.sh/uv/) sets up the spoken voice.
+### 2. Install Rust
 
 ```sh
 curl -sSf https://sh.rustup.rs | sh -s -- -y
-curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Close the terminal and open a new one, so it finds both.
+Close the terminal and open a new one, so it finds it.
 
 ### 3. Set up your agent
 

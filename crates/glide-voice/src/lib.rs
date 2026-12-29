@@ -2,6 +2,7 @@
 //! sentence splitting and streamed text-to-speech.
 
 pub mod echo;
+mod edge;
 pub mod listen;
 pub mod stt;
 pub mod tts;

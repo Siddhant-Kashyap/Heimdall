@@ -2,6 +2,7 @@ mod hotkeys;
 mod install;
 mod ipc;
 mod local;
+mod download;
 mod print;
 mod pair;
 mod setup;
