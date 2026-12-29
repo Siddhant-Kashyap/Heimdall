@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Glide Remote</title>
+<meta name="description" content="Control the computer running Glide from your phone or any browser.">
+<meta name="theme-color" content="#080b1c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Glide">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preload" href="../fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+
+<!-- Shown until the app has loaded. -->
+<main id="loading" class="screen center">
+  <i class="orb"></i>
+  <noscript><p class="note">Glide Remote needs JavaScript.</p></noscript>
+</main>
+
+<!-- First run: pair with the computer. -->
+<main id="pair" class="screen" hidden>
+  <header class="intro">
+    <i class="orb"></i>
+    <h1>Glide Remote</h1>
+    <p class="sub">Talk to your computer from here. On the computer, run <code>glide pair</code> and type the four words it shows.</p>
+  </header>
+  <form id="pair-form" autocomplete="off">
+    <label for="code">The four words</label>
+    <input id="code" name="code" required autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="apple river shoe candle">
+    <label for="device">Call this remote</label>
+    <input id="device" name="device" required maxlength="40" enterkeyhint="go">
+    <button class="btn" id="pair-btn" type="submit">Pair</button>
+    <p class="status" id="pair-status" role="status" aria-live="polite"></p>
+  </form>
+  <p class="note">The link is encrypted end to end. This browser keeps the remote's key: anyone who can use this browser can use the remote. Remove it any time on the computer with <code>glide unpair</code>.</p>
+</main>
+
+<!-- Paired: the remote. -->
+<main id="remote" class="screen" hidden>
+  <header class="bar">
+    <span class="link" id="link" data-link="connecting"><i></i><span id="computer"></span></span>
+    <button class="icon" id="menu-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">⋯</button>
+    <div class="menu" id="menu" hidden>
+      <button id="new-chat">New conversation</button>
+      <button id="voice-toggle">Spoken replies: on</button>
+      <button id="forget">Forget this computer</button>
+    </div>
+  </header>
+
+  <div class="log" id="log" aria-live="polite"></div>
+
+  <div class="notch" id="notch" data-state="idle">
+    <i class="orb"></i><span class="bars" aria-hidden="true"></span>
+    <span class="text"><b id="state-text">Ready</b><small id="state-sub"></small></span>
+    <span class="yn" id="yn" hidden><button class="no" id="no">No</button><button class="yes" id="yes">Yes</button></span>
+  </div>
+
+  <form class="ask" id="ask-form" autocomplete="off">
+    <button class="mic" id="mic" type="button" aria-label="Hold to talk" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+    <input id="ask" placeholder="Ask your computer…" enterkeyhint="send" aria-label="Ask your computer">
+    <button class="send" id="send" type="submit" aria-label="Send">↑</button>
+    <button class="stop" id="stop" type="button" aria-label="Stop" hidden>■</button>
+  </form>
+</main>
+
+</body>
+</html>
