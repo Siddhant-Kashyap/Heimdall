@@ -1,10 +1,12 @@
 //! Glide core: configuration and the runtime that ties voice and agents together.
 
+#[cfg(target_os = "linux")]
 pub mod a11y;
 mod barge;
 pub mod confirm;
 pub mod immersive;
 pub mod config;
+pub mod desktop;
 use glide_shared::convo;
 pub mod paths;
 pub mod phone;

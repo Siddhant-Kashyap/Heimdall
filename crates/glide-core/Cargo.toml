@@ -20,9 +20,12 @@ dirs.workspace = true
 glide-mcp.workspace = true
 glide-link.workspace = true
 
-atspi = { version = "0.30", default-features = false, features = ["proxies", "connection", "tokio", "zbus"] }
 futures-util = "0.3"
 axum = { version = "0.8", features = ["ws"] }
 
 [dev-dependencies]
 async-trait.workspace = true
+
+# AT-SPI (accessibility on Linux) is reached over D-Bus.
+[target.'cfg(target_os = "linux")'.dependencies]
+atspi = { version = "0.30", default-features = false, features = ["proxies", "connection", "tokio", "zbus"] }
