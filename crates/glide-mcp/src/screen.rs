@@ -50,6 +50,8 @@ pub fn encode_for_model(path: &Path) -> Result<(String, u32, u32, f64), String> 
 pub const TERMINALS: &[&str] = &[
     "terminal", "ptyxis", "console", "konsole", "alacritty", "kitty", "wezterm", "xterm", "tilix", "terminator",
     "foot", "ghostty", "warp",
+    // macOS and Windows ("terminal" already covers Terminal and Windows Terminal).
+    "iterm", "hyper", "tabby", "powershell", "command prompt", "cmd.exe", "windowsterminal", "pwsh",
 ];
 
 pub fn is_terminal(app: &str) -> bool {

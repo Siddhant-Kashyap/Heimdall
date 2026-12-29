@@ -1,0 +1,29 @@
+[package]
+name = "glide-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Screen control on macOS and Windows: what Glide's GNOME extension and AT-SPI do on Linux.
+# The shared parts (element text, shortcut parsing, window matching) build everywhere.
+[dependencies]
+serde_json.workspace = true
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+xcap = "0.11"
+enigo = "0.6"
+image = { version = "0.25", default-features = false, features = ["png"] }
+tokio.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-application-services = "0.3"
+objc2-core-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+objc2 = "0.6"
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+uiautomation = "0.26"
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+serde = { workspace = true }

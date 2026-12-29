@@ -35,25 +35,29 @@ pub trait Desktop: Send + Sync {
     async fn screen(&self, method: &str, params: Value) -> Result<Value, String>;
 }
 
-/// This system's desktop. On Linux it drives GNOME through Glide's Shell extension.
+/// This system's desktop. On Linux it drives GNOME through Glide's Shell extension; on macOS
+/// and Windows it uses the system's own APIs (glide-desktop).
 pub fn native(shell: Arc<crate::shell::ShellBridge>) -> Arc<dyn Desktop> {
     #[cfg(target_os = "linux")]
     return Arc::new(linux::Gnome::new(shell));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(target_os = "macos", windows))]
     {
         let _ = shell;
-        Arc::new(Unsupported)
+        Arc::new(System(glide_desktop::Native::start(crate::paths::runtime_dir())))
     }
 }
 
-/// Until this system has its own implementation.
-#[cfg(not(target_os = "linux"))]
-struct Unsupported;
+#[cfg(any(target_os = "macos", windows))]
+struct System(glide_desktop::Native);
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows))]
 #[async_trait]
-impl Desktop for Unsupported {
-    async fn screen(&self, _: &str, _: Value) -> Result<Value, String> {
-        Err("Screen control isn't available on this system yet. Use shell commands.".into())
+impl Desktop for System {
+    async fn screen(&self, method: &str, params: Value) -> Result<Value, String> {
+        let secs = if method == "type" { 60 } else { 10 };
+        match tokio::time::timeout(std::time::Duration::from_secs(secs), self.0.call(method, params)).await {
+            Ok(r) => r,
+            Err(_) => Err(format!("{method} took too long")),
+        }
     }
 }

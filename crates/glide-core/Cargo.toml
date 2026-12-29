@@ -30,3 +30,7 @@ async-trait.workspace = true
 # AT-SPI (accessibility on Linux) is reached over D-Bus.
 [target.'cfg(target_os = "linux")'.dependencies]
 atspi = { version = "0.30", default-features = false, features = ["proxies", "connection", "tokio", "zbus"] }
+
+# Screen control on macOS and Windows.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+glide-desktop = { path = "../glide-desktop" }

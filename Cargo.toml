@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/glide-shared", "crates/glide-link", "crates/glide-mobile", "crates/glide-web", "crates/glide-backends", "crates/glide-voice", "crates/glide-mcp", "crates/glide-core", "crates/glide-tray", "cli"]
+members = ["crates/glide-shared", "crates/glide-link", "crates/glide-mobile", "crates/glide-web", "crates/glide-backends", "crates/glide-voice", "crates/glide-mcp", "crates/glide-core", "crates/glide-tray", "crates/glide-desktop", "cli"]
 
 [workspace.package]
 version = "0.1.0"
