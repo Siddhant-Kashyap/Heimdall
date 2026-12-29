@@ -1,6 +1,7 @@
 mod hotkeys;
 mod install;
 mod ipc;
+mod local;
 mod print;
 mod pair;
 mod setup;
@@ -14,7 +15,6 @@ use clap::{Parser, Subcommand};
 use glide_core::phone::{PairEvent, Phones};
 use glide_core::{build_runtime, paths, Config, Runtime, UiEvent};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::broadcast::error::RecvError;
 
 use ipc::{Reply, Request};
@@ -151,7 +151,7 @@ async fn main() -> Result<()> {
         Cmd::Screen { method, params } => {
             let params: serde_json::Value = serde_json::from_str(&params).context("params must be JSON")?;
             let Some(stream) = connect().await else { bail!("glide daemon is not running") };
-            let (r, mut w) = stream.into_split();
+            let (r, mut w) = tokio::io::split(stream);
             write_json(&mut w, &Request::Screen { method, params }).await?;
             let mut line = String::new();
             BufReader::new(r).read_line(&mut line).await?;
@@ -202,16 +202,10 @@ async fn main() -> Result<()> {
 // ---------- host side ----------
 
 async fn daemon() -> Result<()> {
-    let sock = paths::socket_path();
-    if UnixStream::connect(&sock).await.is_ok() {
-        bail!("glide daemon is already running ({})", sock.display());
-    }
-    let _ = std::fs::remove_file(&sock);
-    let listener = UnixListener::bind(&sock).with_context(|| format!("binding {}", sock.display()))?;
-    set_private(&sock);
+    let mut listener = local::Listener::bind().await?;
     let cfg = Config::load()?;
     let rt = build_runtime(&cfg, true, true).await?;
-    eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), sock.display());
+    eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), local::address());
     let _wake = if cfg.voice.wake_words.is_empty() {
         None
     } else {
@@ -254,12 +248,11 @@ async fn daemon() -> Result<()> {
         }
     });
 
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
         tokio::select! {
-            _ = term.recv() => break,
+            _ = terminated() => break,
             conn = listener.accept() => {
-                let (stream, _) = conn?;
+                let stream = conn?;
                 let (rt, phones) = (rt.clone(), phones.clone());
                 tokio::spawn(async move {
                     if let Err(e) = serve(stream, rt, phones).await {
@@ -270,13 +263,13 @@ async fn daemon() -> Result<()> {
             _ = tokio::signal::ctrl_c() => break,
         }
     }
-    let _ = std::fs::remove_file(&sock);
+    drop(listener);
     let _ = std::fs::remove_file(paths::runtime_dir().join(format!("glide-mcp-{}.json", std::process::id())));
     Ok(())
 }
 
-async fn serve(stream: UnixStream, rt: Arc<Runtime>, phones: Option<Arc<Phones>>) -> Result<()> {
-    let (r, mut w) = stream.into_split();
+async fn serve(stream: local::Stream, rt: Arc<Runtime>, phones: Option<Arc<Phones>>) -> Result<()> {
+    let (r, mut w) = tokio::io::split(stream);
     let mut reader = BufReader::new(r);
     let mut line = String::new();
     reader.read_line(&mut line).await?;
@@ -462,15 +455,21 @@ async fn write_json(w: &mut (impl AsyncWriteExt + Unpin), v: &impl serde::Serial
     Ok(())
 }
 
-fn set_private(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+/// The service manager asked the daemon to stop (SIGTERM; never on Windows, where Ctrl+C
+/// and ending the process are the ways).
+async fn terminated() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        term.recv().await;
+        return;
+    }
+    std::future::pending::<()>().await
 }
 
 // ---------- client side ----------
 
-async fn connect() -> Option<UnixStream> {
-    UnixStream::connect(paths::socket_path()).await.ok()
+async fn connect() -> Option<local::Stream> {
+    local::connect().await.ok()
 }
 
 async fn say(text: String, voice: bool, local: bool) -> Result<()> {
@@ -517,8 +516,8 @@ async fn say(text: String, voice: bool, local: bool) -> Result<()> {
     Ok(())
 }
 
-async fn say_via_daemon(stream: UnixStream, text: String) -> Result<()> {
-    let (r, mut w) = stream.into_split();
+async fn say_via_daemon(stream: local::Stream, text: String) -> Result<()> {
+    let (r, mut w) = tokio::io::split(stream);
     write_json(&mut w, &Request::Say { text }).await?;
     let mut lines = BufReader::new(r).lines();
     let mut p = Printer::default();
@@ -539,8 +538,8 @@ async fn say_via_daemon(stream: UnixStream, text: String) -> Result<()> {
     Ok(())
 }
 
-async fn send_simple(stream: UnixStream, req: &Request) -> Result<Option<Reply>> {
-    let (r, mut w) = stream.into_split();
+async fn send_simple(stream: local::Stream, req: &Request) -> Result<Option<Reply>> {
+    let (r, mut w) = tokio::io::split(stream);
     write_json(&mut w, req).await?;
     let mut line = String::new();
     BufReader::new(r).read_line(&mut line).await?;
