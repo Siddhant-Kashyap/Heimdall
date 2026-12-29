@@ -36,8 +36,6 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
     )?;
     let backend = make_backend(cfg, &mcp, &mcp_config, host.clone(), prompt::VOICE_PROMPT, &[])?;
     let tts = Tts::start(TtsConfig {
-        python: cfg.tts_python(),
-        worker_path: paths::data_dir().join("tts_worker.py"),
         voice: cfg.voice.tts_voice.clone(),
         rate: cfg.voice.tts_rate.clone(),
         enabled: speak && cfg.voice.tts,
@@ -134,9 +132,13 @@ fn make_backend(
 /// Writes a file only the current user can read.
 fn write_private(path: &std::path::Path, contents: &str) -> anyhow::Result<std::path::PathBuf> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let _ = std::fs::remove_file(path);
-    let mut f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(path)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create_new(true).write(true);
+    // On Windows, files under the user's profile are already theirs alone.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut f = opts.open(path)?;
     f.write_all(contents.as_bytes())?;
     Ok(path.to_path_buf())
 }

@@ -403,7 +403,11 @@ async fn launch_browser(url: &str) -> Result<u32> {
     let Some(chrome) = chrome else {
         bail!("Immersive mode needs Google Chrome or Chromium installed.");
     };
-    let child = tokio::process::Command::new(chrome)
+    let mut cmd = tokio::process::Command::new(chrome);
+    // Its own process group, so stopping it takes its helpers too.
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let child = cmd
         .args([
             &format!("--app={url}"),
             "--kiosk",
@@ -428,7 +432,6 @@ async fn launch_browser(url: &str) -> Result<u32> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .process_group(0)
         .spawn()
         .context("could not start Chrome")?;
     child.id().ok_or_else(|| anyhow!("Chrome exited immediately"))
