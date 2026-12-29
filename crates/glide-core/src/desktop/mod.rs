@@ -61,3 +61,12 @@ impl Desktop for System {
         }
     }
 }
+
+/// System permissions Glide lacks (name, how to allow it), asking the system to prompt for
+/// them. Only macOS has any; call it from the daemon, which is what the permission is for.
+pub fn missing_permissions() -> Vec<(&'static str, &'static str)> {
+    #[cfg(any(target_os = "macos", windows))]
+    return glide_desktop::request_permissions();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    Vec::new()
+}

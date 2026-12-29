@@ -36,6 +36,25 @@ pub fn is_normal_window(w: &WinInfo) -> bool {
     !SYSTEM_APPS.contains(&w.app.as_str()) && w.width >= 80 && w.height >= 60 && !(w.app.is_empty() && w.title.is_empty())
 }
 
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+/// Accessibility and Screen Recording: whether each is allowed, asking macOS to show its
+/// prompt (once; it remembers) for any that isn't. They belong to the program that runs,
+/// so this must run in the daemon itself, not in a command typed in Terminal.
+pub fn request_permissions() -> Vec<(&'static str, bool, &'static str)> {
+    use objc2_application_services::kAXTrustedCheckOptionPrompt;
+    use objc2_core_foundation::CFDictionary;
+    let prompt = unsafe { kAXTrustedCheckOptionPrompt };
+    let options = CFDictionary::<CFString, CFBoolean>::from_slices(&[prompt], &[CFBoolean::new(true)]);
+    let access = unsafe { AXIsProcessTrustedWithOptions(Some(options.as_opaque())) };
+    let screen = unsafe { CGPreflightScreenCaptureAccess() } || unsafe { CGRequestScreenCaptureAccess() };
+    vec![("Accessibility", access, INPUT_HELP), ("Screen Recording", screen, SCREEN_HELP)]
+}
+
 fn trusted() -> Result<(), String> {
     if unsafe { AXIsProcessTrustedWithOptions(None) } {
         Ok(())

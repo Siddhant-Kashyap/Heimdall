@@ -21,3 +21,12 @@ use mac as plat;
 mod win;
 #[cfg(windows)]
 use win as plat;
+
+/// The system permissions Glide needs and hasn't got, each with how to allow it; asks the
+/// system to show its prompts for them. Only macOS has such permissions.
+pub fn request_permissions() -> Vec<(&'static str, &'static str)> {
+    #[cfg(target_os = "macos")]
+    return mac::request_permissions().into_iter().filter(|(_, ok, _)| !ok).map(|(n, _, how)| (n, how)).collect();
+    #[cfg(not(target_os = "macos"))]
+    Vec::new()
+}

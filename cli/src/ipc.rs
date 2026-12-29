@@ -43,7 +43,16 @@ pub enum Reply {
     /// Nothing to act on (e.g. no open question).
     Nothing,
     Phones { phones: Vec<glide_core::phone::Phone> },
-    Status { busy: bool, listening: bool, backend: String, #[serde(default)] voice: String },
+    Status {
+        busy: bool,
+        listening: bool,
+        backend: String,
+        #[serde(default)]
+        voice: String,
+        /// System permissions still to allow, each as "name: how".
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
+    },
 }
 
 /// The user's answer to "Pair with …?".
@@ -65,7 +74,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"toggle"}"#).unwrap(), Request::Toggle);
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"watch"}"#).unwrap(), Request::Watch { hands: false });
         assert_eq!(serde_json::from_str::<Request>(r#"{"cmd":"watch","hands":true}"#).unwrap(), Request::Watch { hands: true });
-        let s = serde_json::to_string(&Reply::Status { busy: false, listening: true, backend: "claude".into(), voice: "ava".into() }).unwrap();
+        let s = serde_json::to_string(&Reply::Status { busy: false, listening: true, backend: "claude".into(), voice: "ava".into(), missing: vec![] }).unwrap();
         assert_eq!(s, r#"{"type":"status","busy":false,"listening":true,"backend":"claude","voice":"ava"}"#);
     }
 }

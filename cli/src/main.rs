@@ -291,6 +291,12 @@ async fn daemon(tray: Option<tray::Link>) -> Result<()> {
     let rt = build_runtime(&cfg, true, true).await?;
     let quit = tray.map(|t| t.start(&rt));
     eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), local::address());
+    // macOS: ask for Accessibility and Screen Recording now (the system shows its prompts once).
+    let missing = tokio::task::spawn_blocking(glide_core::desktop::missing_permissions).await.unwrap_or_default();
+    for (name, how) in &missing {
+        tracing::warn!("{name} isn't allowed yet. {how}");
+    }
+    let _ = MISSING.set(missing);
     // Always-on listening is for Linux only; elsewhere the shortcut starts listening.
     let _wake = if cfg.voice.wake_words.is_empty() || !cfg!(target_os = "linux") {
         None
@@ -434,6 +440,7 @@ async fn serve(stream: local::Stream, rt: Arc<Runtime>, phones: Option<Arc<Phone
                 listening: rt.is_listening(),
                 backend: rt.backend_name().into(),
                 voice: rt.voice_name(),
+                missing: MISSING.get().map(|m| m.iter().map(|(n, how)| format!("{n}: {how}")).collect()).unwrap_or_default(),
             };
             write_json(&mut w, &reply).await?;
         }
@@ -484,6 +491,7 @@ async fn serve(stream: local::Stream, rt: Arc<Runtime>, phones: Option<Arc<Phone
                 listening: rt.is_listening(),
                 backend: rt.backend_name().into(),
                 voice: rt.voice_name(),
+                missing: Vec::new(),
             };
             write_json(&mut w, &status).await?;
             write_json(&mut w, &UiEvent::Voice { name: rt.voice_name() }).await?;
@@ -687,6 +695,9 @@ async fn immersive_cmd(action: glide_core::immersive::Action) -> Result<()> {
     Ok(())
 }
 
+/// Permissions the daemon found missing at start-up (macOS).
+static MISSING: std::sync::OnceLock<Vec<(&'static str, &'static str)>> = std::sync::OnceLock::new();
+
 async fn simple(req: Request) -> Result<()> {
     let Some(stream) = connect().await else {
         println!("glide daemon is not running (start it with `glide daemon`)");
@@ -694,9 +705,12 @@ async fn simple(req: Request) -> Result<()> {
     };
     match send_simple(stream, &req).await? {
         Some(Reply::Phones { .. }) => {}
-        Some(Reply::Status { busy, listening, backend, voice }) => {
+        Some(Reply::Status { busy, listening, backend, voice, missing }) => {
             let state = if listening { "listening" } else if busy { "busy" } else { "idle" };
-            println!("glide daemon running · backend: {backend} · voice: {voice} · {state}")
+            println!("glide daemon running · backend: {backend} · voice: {voice} · {state}");
+            for m in missing {
+                println!("✗ {m}");
+            }
         }
         Some(Reply::Ok) => match req {
             Request::Stop => println!("stopped"),
