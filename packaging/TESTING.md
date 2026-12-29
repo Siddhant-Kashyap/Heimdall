@@ -31,7 +31,7 @@ cargo build --release
 ## 2. Speaking and listening, in a terminal first
 
 - [ ] `glide say --local "hello"`: you hear the reply in the Ava voice.
-- [ ] `glide listen`: speak a sentence; the text printed matches what you said.
+- [ ] `glide listen`: say "what time is it?"; it prints what it heard, then answers aloud.
       Mac: macOS asks once for the microphone for your terminal app.
 
 ## 3. The daemon in a terminal
