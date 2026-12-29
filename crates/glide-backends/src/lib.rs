@@ -21,6 +21,12 @@ pub use codex::{Codex, CodexConfig};
 pub use codex_parse::{unwrap_shell, CodexParser, CodexRequest};
 pub use event::BackendEvent;
 
+/// Where a program named in the config lives: found on PATH like a shell would (on Windows
+/// that includes npm's `.cmd` scripts, which starting `claude` directly would miss).
+pub fn find_program(bin: &str) -> std::path::PathBuf {
+    which::which(bin).unwrap_or_else(|_| bin.into())
+}
+
 /// Decides whether a backend's own tool call may run (rule engine + asking the user).
 /// `tool` uses Claude Code names ("Bash", "Write", "Edit", …) so one rule set serves all backends.
 #[async_trait]

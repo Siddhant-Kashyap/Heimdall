@@ -18,12 +18,34 @@ pub struct ToolSpec {
     pub parameters: Value,
 }
 
+#[cfg(target_os = "linux")]
+const SHELL_DESCRIPTION: &str = "Run a bash command on the user's Linux computer and return its output. \
+    Start GUI apps in the background with `setsid -f`, e.g. `setsid -f xdg-open https://example.com`.";
+#[cfg(target_os = "macos")]
+const SHELL_DESCRIPTION: &str = "Run a zsh command on the user's Mac and return its output. \
+    Open apps, files and links with `open`, e.g. `open https://example.com` or `open -a Safari`.";
+#[cfg(windows)]
+const SHELL_DESCRIPTION: &str = "Run a PowerShell command on the user's Windows PC and return its output. \
+    Start apps, files and links with `Start-Process`, e.g. `Start-Process https://example.com`.";
+
+/// The user's shell for one command: a login shell on Unix (so PATH matches their terminal).
+fn shell_command(cmd: &str) -> tokio::process::Command {
+    #[cfg(target_os = "linux")]
+    let (bin, args) = ("bash", ["-lc"].as_slice());
+    #[cfg(target_os = "macos")]
+    let (bin, args) = ("zsh", ["-lc"].as_slice());
+    #[cfg(windows)]
+    let (bin, args) = ("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command"].as_slice());
+    let mut c = tokio::process::Command::new(bin);
+    c.args(args).arg(cmd);
+    c
+}
+
 pub fn specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "run_shell",
-            description: "Run a bash command on the user's Linux computer and return its output. \
-                Start GUI apps in the background with `setsid -f`, e.g. `setsid -f xdg-open https://example.com`.",
+            description: SHELL_DESCRIPTION,
             parameters: json!({"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}),
         },
         ToolSpec {
@@ -78,9 +100,7 @@ async fn shell(cmd: &str, home: &PathBuf) -> (String, bool) {
     let out_path = dir.join(format!("glide-sh-{id}.out"));
     let Ok(out) = std::fs::File::create(&out_path) else { return ("error: temp file".into(), true) };
     let Ok(err) = out.try_clone() else { return ("error: temp file".into(), true) };
-    let child = tokio::process::Command::new("bash")
-        .arg("-lc")
-        .arg(cmd)
+    let child = shell_command(cmd)
         .current_dir(home)
         .stdin(Stdio::null())
         .stdout(out)
@@ -165,7 +185,14 @@ mod tests {
         let (out, err) = run("run_shell", &json!({"command": "echo hi"}), &Yes, &home).await;
         assert_eq!((out.trim(), err), ("hi", false));
         let t = std::time::Instant::now();
-        let (_, err) = run("run_shell", &json!({"command": "setsid -f sleep 30; echo started"}), &Yes, &home).await;
+        #[cfg(target_os = "linux")]
+        let background = "setsid -f sleep 30; echo started";
+        #[cfg(target_os = "macos")]
+        let background = "(sleep 30 &) ; echo started";
+        #[cfg(windows)]
+        let background = "Start-Process -WindowStyle Hidden powershell -ArgumentList '-Command','Start-Sleep 30'; echo started";
+        let (out, err) = run("run_shell", &json!({"command": background}), &Yes, &home).await;
+        assert_eq!(out.trim(), "started");
         assert!(!err);
         assert!(t.elapsed() < Duration::from_secs(5), "blocked on background child");
         let (out, err) = run("run_shell", &json!({"command": "exit 3"}), &Yes, &home).await;
