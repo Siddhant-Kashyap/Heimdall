@@ -1,0 +1,79 @@
+@font-face{font-family:Bricolage;src:url(../fonts/bricolage.woff2) format("woff2");font-weight:400 800;font-display:swap}
+@font-face{font-family:Instrument;src:url(../fonts/instrument.woff2) format("woff2");font-weight:400 700;font-display:swap}
+:root{--night:#080b1c;--lift:#11162f;--line:#262d52;--ink:#eef0fb;--soft:#a9b0d3;--cyan:#9ff3ff;--violet:#8b73ff;--ok:#5ee6a8;--warn:#ffb648;--bad:#ff6b7a;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--night);color:var(--ink);font:400 17px/1.5 Instrument,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:3px;border-radius:8px}
+code{font-family:ui-monospace,Menlo,"DejaVu Sans Mono",monospace;font-size:.88em;color:var(--cyan)}
+h1{font-family:Bricolage,system-ui,sans-serif;font-weight:700;font-size:2.4rem;letter-spacing:-.025em;line-height:1.05}
+
+.screen{min-height:100dvh;max-width:640px;margin:0 auto;padding:max(24px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom))}
+.center{display:grid;place-items:center}
+.sub{color:var(--soft);margin-top:12px}
+.note{color:var(--soft);font-size:14px;margin-top:28px}
+
+/* The orb, coloured like the notch on the computer. */
+.orb{flex:none;display:block;width:22px;height:22px;border-radius:50%;background:radial-gradient(#9ff3ff,#5b3dff);box-shadow:0 0 14px rgba(110,170,255,.85);animation:breathe 1.8s ease-in-out infinite}
+.intro .orb,#loading .orb{width:56px;height:56px;box-shadow:0 0 40px rgba(110,170,255,.7)}
+[data-state=thinking] .orb{background:radial-gradient(#f2b8ff,#7a2cff);box-shadow:0 0 14px rgba(190,110,255,.9)}
+[data-state=speaking] .orb{background:radial-gradient(#b7ffe4,#00a7ff);box-shadow:0 0 14px rgba(60,200,255,.9)}
+[data-state=confirm] .orb{background:radial-gradient(#ffe7a6,#ff8a00);box-shadow:0 0 14px rgba(255,170,40,.9)}
+[data-state=offline] .orb{background:radial-gradient(#8a8f98,#3a3d44);box-shadow:none;animation:none}
+[data-state=error] .orb{background:radial-gradient(#ffb3b3,#e0263b);box-shadow:0 0 12px rgba(255,60,80,.8)}
+@keyframes breathe{50%{transform:scale(1.14)}}
+
+/* Pairing */
+.intro{padding-top:8vh}.intro h1{margin-top:22px}
+form#pair-form{display:grid;gap:8px;margin-top:32px}
+label{font-weight:600;font-size:15px;margin-top:12px}
+input{width:100%;background:var(--lift);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:17px}
+input:focus{border-color:var(--violet);outline:none}
+.btn{margin-top:20px;background:var(--ink);color:var(--night);font-weight:600;padding:15px;border-radius:999px;transition:background .15s}
+.btn:hover{background:var(--cyan)}.btn:disabled{opacity:.55;cursor:default}
+.status{min-height:1.5em;color:var(--soft);font-size:15px}.status.bad{color:var(--bad)}
+
+/* The remote */
+#remote{display:flex;flex-direction:column;gap:12px;height:100dvh;min-height:0}
+.bar{display:flex;align-items:center;justify-content:space-between;position:relative}
+.link{display:flex;align-items:center;gap:9px;font-family:Bricolage;font-weight:650;font-size:1.15rem;min-width:0}
+.link>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.link i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--warn)}
+[data-link=online] i{background:var(--ok)}[data-link=offline] i{background:var(--bad)}
+.icon{font-size:24px;line-height:1;padding:6px 10px;border-radius:10px;color:var(--soft)}.icon:hover{background:var(--lift)}
+.menu{position:absolute;right:0;top:44px;z-index:5;background:var(--lift);border:1px solid var(--line);border-radius:14px;padding:6px;display:grid;min-width:230px;box-shadow:0 20px 50px -10px #000}
+.menu button{text-align:left;padding:11px 14px;border-radius:9px}.menu button:hover{background:#1c2246}
+#forget{color:var(--bad)}
+
+.log{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:8px 2px;scroll-behavior:smooth}
+.log:empty::before{content:"Ask for anything your computer can do: “open my Downloads”, “what's on my screen?”, “turn the volume down”.";color:var(--soft);margin:auto;text-align:center;max-width:30ch}
+.msg{padding:11px 16px;border-radius:20px;max-width:86%;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.u{align-self:flex-end;background:linear-gradient(120deg,#4330b8,#2f5ad0);border-bottom-right-radius:6px}
+.msg.g{align-self:flex-start;background:var(--lift);color:#dde1f6;border-bottom-left-radius:6px}
+.msg.g:empty::after{content:"…";color:var(--soft)}
+.msg.note{align-self:center;background:none;color:var(--soft);font-size:14px;padding:2px 8px;text-align:center}
+.msg.bad{color:var(--bad)}
+
+.notch{display:flex;align-items:center;gap:12px;background:#000;border-radius:22px;padding:11px 14px 11px 16px;box-shadow:0 6px 30px rgba(120,90,255,.35);min-height:58px}
+.text{min-width:0;flex:1;line-height:1.3}.text b{display:block;font-weight:500;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.text small{display:block;color:#9b9ba6;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.text small:empty{display:none}
+.bars{display:none;gap:3px;align-items:center;height:24px}
+[data-state=listening] .bars,[data-state=speaking] .bars{display:flex}
+.bars i{width:3px;height:20px;border-radius:2px;background:linear-gradient(#9ff3ff,#7a5cff);animation:wave 1s ease-in-out infinite}
+@keyframes wave{0%,100%{transform:scaleY(.2)}50%{transform:scaleY(var(--h,1))}}
+.yn{display:flex;gap:8px}
+.yn button{font-weight:600;font-size:15px;padding:9px 18px;border-radius:14px;background:#2a2a2e}.yn .yes{background:#2d7cf6}
+
+.ask{display:flex;gap:8px;align-items:center}
+.ask input{border-radius:999px;padding:14px 18px}
+.send,.stop,.mic{flex:none;width:50px;height:50px;border-radius:50%;font-size:20px;font-weight:700;display:grid;place-items:center}
+.send{background:var(--ink);color:var(--night)}.send:disabled{opacity:.4;cursor:default}
+.stop{background:var(--bad);color:#fff;font-size:16px}
+.mic{background:var(--lift);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.mic svg{width:24px;height:24px;fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round}.mic rect{fill:var(--ink)}
+.mic.on{background:var(--violet);border-color:var(--violet)}
+
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

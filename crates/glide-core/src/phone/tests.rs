@@ -240,3 +240,36 @@ async fn glide_remote_pairs_and_talks_over_the_internet() {
 async fn next(rx: &mut tokio::sync::mpsc::UnboundedReceiver<PairEvent>) -> PairEvent {
     tokio::time::timeout(Duration::from_secs(60), rx.recv()).await.unwrap().unwrap()
 }
+
+/// For trying the web remote by hand: a stand-in computer with the fake agent, reachable
+/// over the internet for 10 minutes. It prints a pairing code and says yes to the first
+/// device. `GLIDE_REMOTE_DEV=1 cargo test -p glide-core serve_a_stand_in -- --ignored --nocapture`
+/// Try "hi", "delete" (asks a question) and "wait" (runs until stopped).
+#[tokio::test]
+#[ignore = "manual: serves a stand-in computer for the web remote"]
+async fn serve_a_stand_in_computer_for_the_web_remote() {
+    if std::env::var("GLIDE_REMOTE_DEV").is_err() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("glide-phone-dev-{}", std::process::id()));
+    let make: MakeAgent = Arc::new(|host, _| Box::pin(async move { Ok(Agent { backend: Box::new(Fake(host)), _keep: None }) }));
+    let phones = Phones::with(dir.join("phones.json"), Net::Internet, make, Box::new(|t| println!("notice: {t}"))).await.unwrap();
+    let (events, mut rx) = unbounded_channel();
+    let (yes, answer) = oneshot::channel();
+    tokio::spawn({
+        let p = phones.clone();
+        async move { p.pair(events, answer).await }
+    });
+    let mut yes = Some(yes);
+    let serve = async {
+        while let Some(e) = rx.recv().await {
+            println!("pairing: {e:?}");
+            if matches!(e, PairEvent::Asking { .. }) {
+                let _ = yes.take().map(|y| y.send(true));
+            }
+        }
+        std::future::pending::<()>().await
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(600), serve).await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
