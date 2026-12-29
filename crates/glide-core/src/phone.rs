@@ -216,6 +216,12 @@ impl Phones {
             t.save(&self.file)?;
         }
         self.open().await?;
+        // Until this computer is online, the new device can't look up its address, and a
+        // remote connects straight after pairing.
+        let ep = self.endpoint.lock().await.clone();
+        if let (Some(ep), Net::Internet) = (ep, &self.net) {
+            let _ = tokio::time::timeout(Duration::from_secs(15), ep.online()).await;
+        }
         Ok(peer.name)
     }
 

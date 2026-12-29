@@ -1827,6 +1827,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "glide-web"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glide-link",
+ "iroh",
+ "js-sys",
+ "n0-future",
+ "serde_json",
+ "tokio",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
