@@ -35,13 +35,38 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
   };
   document.fonts.ready.then(next);
 }
-document.getElementById('copy').addEventListener('click', async e => {
-  try {
-    await navigator.clipboard.writeText(document.querySelector('pre').textContent);
-    e.target.textContent = 'Copied';
-  } catch {
-    e.target.textContent = 'Press Ctrl+C';
-    getSelection().selectAllChildren(document.querySelector('pre'));
+// Install: one tab per system, opened on the visitor's own.
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function select(tab, focus) {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on);
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
   }
-  setTimeout(() => (e.target.textContent = 'Copy'), 1800);
+  if (focus) tab.focus();
+}
+tabs.forEach((t, i) => {
+  t.addEventListener('click', () => select(t));
+  t.addEventListener('keydown', e => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (step) select(tabs[(i + step + tabs.length) % tabs.length], true);
+  });
 });
+const ua = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent;
+if (/win/i.test(ua)) select(document.getElementById('t-win'));
+else if (/linux|x11/i.test(ua) && !/android/i.test(navigator.userAgent)) select(document.getElementById('t-linux'));
+
+for (const button of document.querySelectorAll('.copy')) {
+  button.addEventListener('click', async () => {
+    const pre = button.parentElement.querySelector('pre');
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      button.textContent = 'Copied';
+    } catch {
+      button.textContent = 'Press Ctrl+C';
+      getSelection().selectAllChildren(pre);
+    }
+    setTimeout(() => (button.textContent = 'Copy'), 1800);
+  });
+}
