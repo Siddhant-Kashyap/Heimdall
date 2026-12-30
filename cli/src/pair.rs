@@ -15,7 +15,7 @@ const REMOTE_URL: &str = "https://siddhant-kashyap.github.io/Heimdall/remote/";
 
 pub async fn pair() -> Result<()> {
     let Some(stream) = connect().await else { bail!(NOT_RUNNING) };
-    let (r, mut w) = stream.into_split();
+    let (r, mut w) = tokio::io::split(stream);
     write_json(&mut w, &Request::Pair).await?;
     println!("Getting a code…");
     let mut lines = BufReader::new(r).lines();
@@ -58,7 +58,7 @@ pub async fn pair() -> Result<()> {
 
 async fn request(r: Request) -> Result<Reply> {
     let Some(stream) = connect().await else { bail!(NOT_RUNNING) };
-    let (rd, mut w) = stream.into_split();
+    let (rd, mut w) = tokio::io::split(stream);
     write_json(&mut w, &r).await?;
     let mut line = String::new();
     BufReader::new(rd).read_line(&mut line).await?;

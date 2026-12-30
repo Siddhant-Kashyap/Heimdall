@@ -13,6 +13,7 @@ glide-core.workspace = true
 glide-voice.workspace = true
 dirs.workspace = true
 glide-backends.workspace = true
+glide-tray = { path = "../crates/glide-tray" }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -21,3 +22,14 @@ clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 sherpa-onnx = "2.0.4"
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
+futures-util = "0.3"
+bzip2 = "0.6"
+tar = "0.4"
+rpassword = "7"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }

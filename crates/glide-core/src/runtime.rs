@@ -67,6 +67,7 @@ struct Job {
 
 pub struct Runtime {
     shell: Arc<crate::shell::ShellBridge>,
+    desktop: Arc<dyn crate::desktop::Desktop>,
     immersive: crate::immersive::Immersive,
     host: std::sync::OnceLock<std::sync::Weak<crate::confirm::RuntimeHost>>,
     queue: mpsc::UnboundedSender<Job>,
@@ -110,8 +111,10 @@ impl Runtime {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let active = Arc::new(Mutex::new(Vec::new()));
         let convo = Arc::new(Mutex::new(Convo::default()));
+        let shell = Arc::new(crate::shell::ShellBridge::default());
         let rt = Arc::new(Runtime {
-            shell: Arc::new(crate::shell::ShellBridge::default()),
+            desktop: crate::desktop::native(shell.clone()),
+            shell,
             immersive: Default::default(),
             host: std::sync::OnceLock::new(),
             queue,
@@ -182,6 +185,11 @@ impl Runtime {
     }
 
     /// Glide's eyes and hands (the GNOME Shell extension).
+    /// Glide's eyes and hands on this computer.
+    pub fn desktop(&self) -> &Arc<dyn crate::desktop::Desktop> {
+        &self.desktop
+    }
+
     pub fn shell(&self) -> &Arc<crate::shell::ShellBridge> {
         &self.shell
     }

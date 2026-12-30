@@ -1,9 +1,13 @@
 mod hotkeys;
 mod install;
 mod ipc;
+mod local;
+mod download;
 mod print;
 mod pair;
 mod setup;
+mod agents;
+mod tray;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -14,7 +18,6 @@ use clap::{Parser, Subcommand};
 use glide_core::phone::{PairEvent, Phones};
 use glide_core::{build_runtime, paths, Config, Runtime, UiEvent};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::broadcast::error::RecvError;
 
 use ipc::{Reply, Request};
@@ -30,7 +33,12 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Run Glide in the background, keeping the agent warm.
-    Daemon,
+    Daemon {
+        /// Append everything the daemon prints to this file (used when it starts at sign-in
+        /// on Windows, where there is no terminal).
+        #[arg(long)]
+        log_file: Option<std::path::PathBuf>,
+    },
     /// Send a command as text (uses the daemon if running, otherwise runs once).
     Say {
         /// Do not speak the reply (only when running without the daemon).
@@ -64,8 +72,12 @@ enum Cmd {
     Stop,
     /// Show whether Glide is running and busy.
     Status,
-    /// Install the speech engine and write a default config.
-    Setup,
+    /// Download the speech models, write a default config, and choose the agent.
+    Setup {
+        /// Choose the agent again even if the current one works.
+        #[arg(long)]
+        agent: bool,
+    },
     /// Install for everyday use: ~/.local/bin, background daemon at login, shortcuts.
     Install,
     /// Install the notch (the small status island under the top bar).
@@ -121,10 +133,13 @@ enum Cmd {
     },
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     let cli = Cli::parse();
-    let default_log = if matches!(cli.cmd, Cmd::Daemon) { "info,iroh=error,noq=error,symphonia=warn,symphonia_core=warn,symphonia_bundle_mp3=warn" } else { "warn" };
+    let to_file = matches!(&cli.cmd, Cmd::Daemon { log_file: Some(_) });
+    if let Cmd::Daemon { log_file: Some(path) } = &cli.cmd {
+        log_to(path)?;
+    }
+    let default_log = if matches!(cli.cmd, Cmd::Daemon { .. }) { "info,iroh=error,noq=error,symphonia=warn,symphonia_core=warn,symphonia_bundle_mp3=warn" } else { "warn" };
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -132,9 +147,77 @@ async fn main() -> Result<()> {
         )
         .with_writer(std::io::stderr)
         .with_target(false)
+        .with_ansi(!to_file)
         .init();
+    if matches!(cli.cmd, Cmd::Daemon { .. }) {
+        // Started at login, the daemon gets a bare PATH: add where agents usually live.
+        // (Still one thread here, so changing the environment is safe.)
+        let extra = glide_backends::user_program_dirs(&paths::home());
+        std::env::set_var("PATH", glide_backends::extended_path(&std::env::var_os("PATH").unwrap_or_default(), &extra));
+    }
+    let tokio = tokio::runtime::Runtime::new()?;
+    // On macOS and Windows the tray and shortcuts own the main thread; the daemon runs beside.
+    #[cfg(any(target_os = "macos", windows))]
+    if matches!(cli.cmd, Cmd::Daemon { .. }) {
+        return desktop_daemon(tokio);
+    }
+    tokio.block_on(run(cli))
+}
+
+/// Sends this process's stderr (logs and activity) to the end of `path`.
+fn log_to(path: &std::path::Path) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let f = std::fs::OpenOptions::new().create(true).append(true).open(path).with_context(|| format!("opening {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: both descriptors are open; stderr is replaced atomically.
+        anyhow::ensure!(unsafe { libc::dup2(f.as_raw_fd(), 2) } == 2, "could not log to {}", path.display());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::IntoRawHandle;
+        use windows::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
+        // Rust looks the handle up on every write, so eprintln! and println! follow it.
+        let h = windows::Win32::Foundation::HANDLE(f.into_raw_handle());
+        unsafe {
+            SetStdHandle(STD_ERROR_HANDLE, h).context("logging")?;
+            SetStdHandle(STD_OUTPUT_HANDLE, h).context("logging")?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn desktop_daemon(tokio: tokio::runtime::Runtime) -> Result<()> {
+    let cfg = Config::load()?;
+    let (talk, stop) = tray::shortcuts(&cfg);
+    let (act_tx, act_rx) = tokio::sync::mpsc::unbounded_channel();
+    let spawner = tokio.handle().clone();
+    let start = move |handle: glide_tray::Handle| {
+        spawner.spawn(async move {
+            if let Err(e) = daemon(Some(tray::Link { handle: handle.clone(), actions: act_rx })).await {
+                eprintln!("Error: {e:#}");
+            }
+            handle.quit();
+        });
+    };
+    // The runtime lives as long as the event loop, which holds this closure.
+    let on_action = move |a| {
+        let _ = &tokio;
+        let _ = act_tx.send(a);
+    };
+    match glide_tray::run(&talk, &stop, start, on_action) {
+        Ok(never) => match never {},
+        Err(e) => bail!(e),
+    }
+}
+
+async fn run(cli: Cli) -> Result<()> {
     match cli.cmd {
-        Cmd::Daemon => daemon().await,
+        Cmd::Daemon { .. } => daemon(None).await,
         Cmd::Say { no_voice, local, text } => say(text.join(" "), !no_voice, local).await,
         Cmd::Toggle => simple(Request::Toggle).await,
         Cmd::Listen { wav } => listen(wav).await,
@@ -142,7 +225,7 @@ async fn main() -> Result<()> {
         Cmd::Confirm { answer } => simple(Request::Answer { yes: answer == "yes" }).await,
         Cmd::Stop => simple(Request::Stop).await,
         Cmd::Status => simple(Request::Status).await,
-        Cmd::Setup => setup::run().await,
+        Cmd::Setup { agent } => setup::run(agent).await,
         Cmd::Voice { name } => voice_cmd(name).await,
         Cmd::Immersive { off, toggle } => {
             use glide_core::immersive::Action;
@@ -151,7 +234,7 @@ async fn main() -> Result<()> {
         Cmd::Screen { method, params } => {
             let params: serde_json::Value = serde_json::from_str(&params).context("params must be JSON")?;
             let Some(stream) = connect().await else { bail!("glide daemon is not running") };
-            let (r, mut w) = stream.into_split();
+            let (r, mut w) = tokio::io::split(stream);
             write_json(&mut w, &Request::Screen { method, params }).await?;
             let mut line = String::new();
             BufReader::new(r).read_line(&mut line).await?;
@@ -201,18 +284,21 @@ async fn main() -> Result<()> {
 
 // ---------- host side ----------
 
-async fn daemon() -> Result<()> {
-    let sock = paths::socket_path();
-    if UnixStream::connect(&sock).await.is_ok() {
-        bail!("glide daemon is already running ({})", sock.display());
-    }
-    let _ = std::fs::remove_file(&sock);
-    let listener = UnixListener::bind(&sock).with_context(|| format!("binding {}", sock.display()))?;
-    set_private(&sock);
+/// `tray`: the tray and shortcuts, on macOS and Windows.
+async fn daemon(tray: Option<tray::Link>) -> Result<()> {
+    let mut listener = local::Listener::bind().await?;
     let cfg = Config::load()?;
     let rt = build_runtime(&cfg, true, true).await?;
-    eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), sock.display());
-    let _wake = if cfg.voice.wake_words.is_empty() {
+    let quit = tray.map(|t| t.start(&rt));
+    eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), local::address());
+    // macOS: ask for Accessibility and Screen Recording now (the system shows its prompts once).
+    let missing = tokio::task::spawn_blocking(glide_core::desktop::missing_permissions).await.unwrap_or_default();
+    for (name, how) in &missing {
+        tracing::warn!("{name} isn't allowed yet. {how}");
+    }
+    let _ = MISSING.set(missing);
+    // Always-on listening is for Linux only; elsewhere the shortcut starts listening.
+    let _wake = if cfg.voice.wake_words.is_empty() || !cfg!(target_os = "linux") {
         None
     } else {
         let setup = glide_core::wake::WakeSetup {
@@ -254,12 +340,20 @@ async fn daemon() -> Result<()> {
         }
     });
 
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    // Quit from the tray menu; without a tray, never.
+    let quit = async move {
+        match quit {
+            Some(rx) => drop(rx.await),
+            None => std::future::pending::<()>().await,
+        }
+    };
+    tokio::pin!(quit);
     loop {
         tokio::select! {
-            _ = term.recv() => break,
+            _ = terminated() => break,
+            _ = &mut quit => break,
             conn = listener.accept() => {
-                let (stream, _) = conn?;
+                let stream = conn?;
                 let (rt, phones) = (rt.clone(), phones.clone());
                 tokio::spawn(async move {
                     if let Err(e) = serve(stream, rt, phones).await {
@@ -270,13 +364,13 @@ async fn daemon() -> Result<()> {
             _ = tokio::signal::ctrl_c() => break,
         }
     }
-    let _ = std::fs::remove_file(&sock);
+    drop(listener);
     let _ = std::fs::remove_file(paths::runtime_dir().join(format!("glide-mcp-{}.json", std::process::id())));
     Ok(())
 }
 
-async fn serve(stream: UnixStream, rt: Arc<Runtime>, phones: Option<Arc<Phones>>) -> Result<()> {
-    let (r, mut w) = stream.into_split();
+async fn serve(stream: local::Stream, rt: Arc<Runtime>, phones: Option<Arc<Phones>>) -> Result<()> {
+    let (r, mut w) = tokio::io::split(stream);
     let mut reader = BufReader::new(r);
     let mut line = String::new();
     reader.read_line(&mut line).await?;
@@ -346,6 +440,7 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>, phones: Option<Arc<Phones>>
                 listening: rt.is_listening(),
                 backend: rt.backend_name().into(),
                 voice: rt.voice_name(),
+                missing: MISSING.get().map(|m| m.iter().map(|(n, how)| format!("{n}: {how}")).collect()).unwrap_or_default(),
             };
             write_json(&mut w, &reply).await?;
         }
@@ -396,6 +491,7 @@ async fn serve(stream: UnixStream, rt: Arc<Runtime>, phones: Option<Arc<Phones>>
                 listening: rt.is_listening(),
                 backend: rt.backend_name().into(),
                 voice: rt.voice_name(),
+                missing: Vec::new(),
             };
             write_json(&mut w, &status).await?;
             write_json(&mut w, &UiEvent::Voice { name: rt.voice_name() }).await?;
@@ -462,15 +558,21 @@ async fn write_json(w: &mut (impl AsyncWriteExt + Unpin), v: &impl serde::Serial
     Ok(())
 }
 
-fn set_private(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+/// The service manager asked the daemon to stop (SIGTERM; never on Windows, where Ctrl+C
+/// and ending the process are the ways).
+async fn terminated() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        term.recv().await;
+        return;
+    }
+    std::future::pending::<()>().await
 }
 
 // ---------- client side ----------
 
-async fn connect() -> Option<UnixStream> {
-    UnixStream::connect(paths::socket_path()).await.ok()
+async fn connect() -> Option<local::Stream> {
+    local::connect().await.ok()
 }
 
 async fn say(text: String, voice: bool, local: bool) -> Result<()> {
@@ -517,8 +619,8 @@ async fn say(text: String, voice: bool, local: bool) -> Result<()> {
     Ok(())
 }
 
-async fn say_via_daemon(stream: UnixStream, text: String) -> Result<()> {
-    let (r, mut w) = stream.into_split();
+async fn say_via_daemon(stream: local::Stream, text: String) -> Result<()> {
+    let (r, mut w) = tokio::io::split(stream);
     write_json(&mut w, &Request::Say { text }).await?;
     let mut lines = BufReader::new(r).lines();
     let mut p = Printer::default();
@@ -539,8 +641,8 @@ async fn say_via_daemon(stream: UnixStream, text: String) -> Result<()> {
     Ok(())
 }
 
-async fn send_simple(stream: UnixStream, req: &Request) -> Result<Option<Reply>> {
-    let (r, mut w) = stream.into_split();
+async fn send_simple(stream: local::Stream, req: &Request) -> Result<Option<Reply>> {
+    let (r, mut w) = tokio::io::split(stream);
     write_json(&mut w, req).await?;
     let mut line = String::new();
     BufReader::new(r).read_line(&mut line).await?;
@@ -593,6 +695,9 @@ async fn immersive_cmd(action: glide_core::immersive::Action) -> Result<()> {
     Ok(())
 }
 
+/// Permissions the daemon found missing at start-up (macOS).
+static MISSING: std::sync::OnceLock<Vec<(&'static str, &'static str)>> = std::sync::OnceLock::new();
+
 async fn simple(req: Request) -> Result<()> {
     let Some(stream) = connect().await else {
         println!("glide daemon is not running (start it with `glide daemon`)");
@@ -600,9 +705,12 @@ async fn simple(req: Request) -> Result<()> {
     };
     match send_simple(stream, &req).await? {
         Some(Reply::Phones { .. }) => {}
-        Some(Reply::Status { busy, listening, backend, voice }) => {
+        Some(Reply::Status { busy, listening, backend, voice, missing }) => {
             let state = if listening { "listening" } else if busy { "busy" } else { "idle" };
-            println!("glide daemon running · backend: {backend} · voice: {voice} · {state}")
+            println!("glide daemon running · backend: {backend} · voice: {voice} · {state}");
+            for m in missing {
+                println!("✗ {m}");
+            }
         }
         Some(Reply::Ok) => match req {
             Request::Stop => println!("stopped"),

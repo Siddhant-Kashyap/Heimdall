@@ -1,15 +1,18 @@
 //! Glide core: configuration and the runtime that ties voice and agents together.
 
+#[cfg(target_os = "linux")]
 pub mod a11y;
 mod barge;
 pub mod confirm;
 pub mod immersive;
 pub mod config;
+pub mod desktop;
 use glide_shared::convo;
 pub mod paths;
 pub mod phone;
 pub mod prompt;
 pub mod runtime;
+pub mod secrets;
 pub mod shell;
 pub mod voice_in;
 pub mod wake;
@@ -34,8 +37,6 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
     )?;
     let backend = make_backend(cfg, &mcp, &mcp_config, host.clone(), prompt::VOICE_PROMPT, &[])?;
     let tts = Tts::start(TtsConfig {
-        python: cfg.tts_python(),
-        worker_path: paths::data_dir().join("tts_worker.py"),
         voice: cfg.voice.tts_voice.clone(),
         rate: cfg.voice.tts_rate.clone(),
         enabled: speak && cfg.voice.tts,
@@ -50,7 +51,8 @@ pub async fn build_runtime(cfg: &Config, speak: bool, listen: bool) -> anyhow::R
     let rt = Runtime::start_with_voice(backend, tts, voice);
     host.attach(&rt);
     rt.keep_mcp(mcp);
-    if listen && cfg.voice.barge_in {
+    // Talking over Glide needs PipeWire's echo canceller: Linux only.
+    if listen && cfg.voice.barge_in && cfg!(target_os = "linux") {
         barge::start(
             &rt,
             barge::BargeSetup {
@@ -104,8 +106,9 @@ fn make_backend(
                 "openai" | "" => ApiKind::OpenAi,
                 other => anyhow::bail!("unknown api kind `{other}` (choose: openai, anthropic)"),
             };
+            // A variable named in the config wins; otherwise the key stored by `glide setup`.
             let api_key = if a.api_key_env.is_empty() {
-                None
+                secrets::api_key(&a.base_url)
             } else {
                 Some(std::env::var(&a.api_key_env).map_err(|_| {
                     anyhow::anyhow!("environment variable {} (the API key) is not set", a.api_key_env)
@@ -130,11 +133,15 @@ fn make_backend(
 }
 
 /// Writes a file only the current user can read.
-fn write_private(path: &std::path::Path, contents: &str) -> anyhow::Result<std::path::PathBuf> {
+pub(crate) fn write_private(path: &std::path::Path, contents: &str) -> anyhow::Result<std::path::PathBuf> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let _ = std::fs::remove_file(path);
-    let mut f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(path)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create_new(true).write(true);
+    // On Windows, files under the user's profile are already theirs alone.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut f = opts.open(path)?;
     f.write_all(contents.as_bytes())?;
     Ok(path.to_path_buf())
 }

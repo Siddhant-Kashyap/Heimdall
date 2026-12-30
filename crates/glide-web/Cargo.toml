@@ -9,7 +9,8 @@ license.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[dependencies]
+# Everything is browser-only: natively the crate is empty.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 glide-link = { path = "../glide-link" }
 serde_json.workspace = true
 anyhow.workspace = true

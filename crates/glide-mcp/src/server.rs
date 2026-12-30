@@ -472,9 +472,8 @@ pub async fn start(host: Arc<dyn Host>, rules: Rules) -> Result<McpServer> {
 }
 
 fn random_token() -> Result<String> {
-    use std::io::Read;
     let mut buf = [0u8; 24];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut buf)?;
+    getrandom::fill(&mut buf).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 

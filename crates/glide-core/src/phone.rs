@@ -403,9 +403,11 @@ fn prompt_for(tools: &[RemoteTool]) -> &'static str {
     if tools.is_empty() { prompt::REMOTE_PROMPT } else { prompt::PHONE_PROMPT }
 }
 
+/// What phones and remotes call this computer: its network name, without a `.local` ending.
 pub fn computer_name() -> String {
-    let n = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
-    if n.trim().is_empty() { "My laptop".into() } else { n.trim().to_string() }
+    let n = gethostname::gethostname().to_string_lossy().trim().to_string();
+    let n = n.strip_suffix(".local").unwrap_or(&n);
+    if n.is_empty() { "My laptop".into() } else { n.to_string() }
 }
 
 /// Connects the agent's tools to the phone: its actions, and questions for the user.

@@ -1,0 +1,35 @@
+name: Build
+on:
+  push:
+    branches: [main, desktop-mac-windows]
+  pull_request:
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Speech engine libraries
+        # The build cache keeps sherpa-onnx-sys's build output, and folders under
+        # target/sherpa-onnx-prebuilt, but can lose the libraries it downloaded there: when
+        # they're gone, make it fetch them again.
+        shell: bash
+        run: |
+          if ! find target/sherpa-onnx-prebuilt -name '*sherpa-onnx-c-api*' -print -quit 2>/dev/null | grep -q .; then
+            echo "fetching the speech engine libraries again"
+            rm -rf target/sherpa-onnx-prebuilt \
+                   target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-* \
+                   target/*/*/build/sherpa-onnx-sys-* target/*/*/.fingerprint/sherpa-onnx-sys-*
+          fi
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - name: Build
+        run: cargo build --workspace --all-targets
+      - name: Test
+        run: cargo test --workspace

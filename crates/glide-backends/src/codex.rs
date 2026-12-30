@@ -64,7 +64,7 @@ impl Codex {
     }
 
     async fn spawn(&mut self) -> Result<()> {
-        let mut cmd = Command::new(&self.cfg.bin);
+        let mut cmd = Command::new(crate::find_program(&self.cfg.bin));
         cmd.args(self.build_args())
             .current_dir(&self.cfg.cwd)
             .stdin(Stdio::piped())

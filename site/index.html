@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Glide: talk to your Linux computer</title>
-<meta name="description" content="An open-source voice assistant for Linux. It opens apps, finds files and moves windows, using the AI agent you already have.">
+<title>Glide: talk to your computer</title>
+<meta name="description" content="An open-source voice assistant for Linux, Mac and Windows. It opens apps, finds files and works your screen, using the AI agent you already have.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Glide: talk to your Linux computer">
-<meta property="og:description" content="An open-source voice assistant that opens apps, finds files and moves windows, using the AI agent you already have.">
+<meta property="og:title" content="Glide: talk to your computer">
+<meta property="og:description" content="An open-source voice assistant for Linux, Mac and Windows that opens apps, finds files and works your screen, using the AI agent you already have.">
 <meta property="og:url" content="https://siddhant-kashyap.github.io/Heimdall/">
 <meta property="og:image" content="https://siddhant-kashyap.github.io/Heimdall/img/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="627">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#eef1fa">
 <link rel="icon" href="img/icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -21,8 +21,8 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="panel">
-  <a class="name" href="#top">Glide</a>
-  <nav><a class="wide" href="#hands">Hand gestures</a><a class="wide" href="#privacy">Privacy</a><a href="#android">Android</a><a href="#install">Install</a><a href="https://github.com/Siddhant-Kashyap/Heimdall">GitHub</a></nav>
+  <a class="name" href="#top"><i class="dot" aria-hidden="true"></i>Glide</a>
+  <nav><a class="wide" href="#how">How it works</a><a class="wide" href="#desktop">Mac &amp; Windows</a><a class="wide" href="#phone">Phone</a><a class="wide" href="#privacy">Privacy</a><a href="#install">Install</a><a href="https://github.com/Siddhant-Kashyap/Heimdall">GitHub</a></nav>
 </header>
 <div class="notch" aria-hidden="true" data-state="listening">
   <i class="orb"></i><span class="bars"></span>
@@ -32,91 +32,278 @@
 
 <main id="main">
 <section class="hero" id="top">
-  <h1>Talk to your Linux&nbsp;computer.</h1>
-  <p class="lead">Glide is an open-source voice assistant that opens apps, finds files and moves windows for you. The thinking is done by the AI agent you already use.</p>
-  <p class="cta"><a class="btn" href="#install">Install Glide</a><a class="btn ghost" href="https://github.com/Siddhant-Kashyap/Heimdall">View the code</a></p>
-  <img class="shot" src="img/desktop.webp" width="2000" height="1250" alt="A GNOME desktop with a file manager and a text editor open. A small black notch under the top bar shows a sound wave and the word Listening.">
+  <a class="news" href="#install"><b>Free</b> Glide 0.1.0 is out for Mac and Windows <span aria-hidden="true">→</span></a>
+  <h1>Talk to your computer.<span class="free-line">Free, for everyone.</span></h1>
+  <p class="lead">Glide is an open-source voice assistant that opens apps, finds files and works your screen for you. The thinking is done by the AI agent you already use.</p>
+  <p class="cta"><a class="btn" href="#install">Get Glide free</a><a class="btn ghost" href="https://github.com/Siddhant-Kashyap/Heimdall">View the code</a></p>
+  <ul class="platforms" aria-label="Runs on">
+    <li>Linux</li><li>macOS</li><li>Windows</li><li>Android</li><li>Any browser</li>
+  </ul>
+  <div class="frame"><img class="shot" src="img/desktop.webp" width="2000" height="1250" alt="A GNOME desktop with a file manager and a text editor open. A small black notch under the top bar shows a sound wave and the word Listening."></div>
 </section>
 
-<section class="talk">
-  <h2>One small notch tells you what it’s doing</h2>
-  <p class="sub">Say your wake word, “Jarvis” for example, or press Super+G. Then just talk.</p>
+<section class="talk" id="how">
+  <p class="kicker">How it works</p>
+  <h2>Ask out loud. Watch it work.</h2>
+  <p class="sub">Press the shortcut, or say your wake word on Linux, and just talk. You always see what it heard, what it’s doing and what it’s about to do.</p>
   <ol>
-    <li><img src="img/n-listening.webp" width="1320" height="250" loading="lazy" alt="Notch showing a live sound wave and the word Listening"><p><b>It listens.</b> The wave follows your voice.</p></li>
-    <li><img src="img/n-thinking.webp" width="1320" height="250" loading="lazy" alt="Notch showing the request, Open my weekend plan and read me Saturday, and the action, Opening Weekend plan.md"><p><b>It works.</b> You see what it heard and what it’s doing.</p></li>
-    <li><img src="img/n-speaking.webp" width="1320" height="250" loading="lazy" alt="Notch showing the spoken reply about Saturday’s plan"><p><b>It answers.</b> The reply is spoken as it’s written.</p></li>
+    <li><img src="img/n-listening.webp" width="1320" height="250" loading="lazy" alt="Notch showing a live sound wave and the word Listening"><p><b>It listens.</b> Speech turns into text on your computer in about a fifth of a second.</p></li>
+    <li><img src="img/n-thinking.webp" width="1320" height="250" loading="lazy" alt="Notch showing the request, Open my weekend plan and read me Saturday, and the action, Opening Weekend plan.md"><p><b>It works.</b> Your agent opens apps, reads files and uses the screen.</p></li>
+    <li><img src="img/n-speaking.webp" width="1320" height="250" loading="lazy" alt="Notch showing the spoken reply about Saturday’s plan"><p><b>It answers.</b> The reply is spoken sentence by sentence as it’s written.</p></li>
     <li><img src="img/n-confirm.webp" width="1320" height="250" loading="lazy" alt="Notch asking, Should I delete the 3 old invoices, with No and Yes buttons"><p><b>It asks first.</b> Deleting, installing and other risky steps wait for your yes.</p></li>
   </ol>
 </section>
 
+<section class="desktop" id="desktop">
+  <p class="kicker">Linux, Mac and Windows</p>
+  <h2>At home on every desktop</h2>
+  <p class="sub">The same assistant, the same agents and the same safety checks, fitted to each system.</p>
+  <div class="oses">
+    <article class="os">
+      <div class="art art-linux" aria-hidden="true">
+        <div class="mini-bar"></div>
+        <div class="mini-notch"><i class="orb"></i><span class="mini-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span>Listening…</span></div>
+      </div>
+      <h3>Linux</h3>
+      <p class="keys"><kbd>Super</kbd>+<kbd>G</kbd> or a wake word</p>
+      <ul>
+        <li>A notch under the GNOME top bar</li>
+        <li>Talk over it to interrupt or change your mind</li>
+        <li>Hand gestures through your webcam <span class="beta">Beta</span></li>
+      </ul>
+    </article>
+    <article class="os">
+      <div class="art art-mac" aria-hidden="true">
+        <div class="mac-bar"><span class="mac-dots"><i></i><i></i><i></i></span><span class="mac-right"><i class="tray-dot listening"></i><span>Tue 9:41</span></span></div>
+        <div class="menu mac-menu">
+          <p class="m-status">Listening…</p>
+          <p>Talk <kbd>⌥Space</kbd></p>
+          <p>Stop <kbd>⇧⌥Space</kbd></p>
+          <p class="m-off">Yes</p><p class="m-off">No</p>
+          <hr><p>Quit Glide</p>
+        </div>
+      </div>
+      <h3>macOS</h3>
+      <p class="keys"><kbd>Option</kbd>+<kbd>Space</kbd></p>
+      <ul>
+        <li>Lives in the menu bar, not the Dock</li>
+        <li>Reads apps through macOS Accessibility</li>
+        <li>Installs with Homebrew, starts at login</li>
+      </ul>
+    </article>
+    <article class="os">
+      <div class="art art-win" aria-hidden="true">
+        <div class="menu win-menu">
+          <p class="m-status">Working…</p>
+          <p>Talk <kbd>Ctrl+Alt+G</kbd></p>
+          <p>Stop <kbd>Shift+Ctrl+Alt+G</kbd></p>
+          <p class="m-off">Yes</p><p class="m-off">No</p>
+          <hr><p>Quit Glide</p>
+        </div>
+        <div class="win-bar"><span class="win-start"><i></i><i></i><i></i><i></i></span><span class="win-right"><i class="tray-dot thinking"></i><span>9:41</span></span></div>
+      </div>
+      <h3>Windows</h3>
+      <p class="keys"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd></p>
+      <ul>
+        <li>Sits in the notification area</li>
+        <li>Reads apps through UI Automation</li>
+        <li>One PowerShell line installs it, no console window</li>
+      </ul>
+    </article>
+  </div>
+  <p class="note">On Mac and Windows, Glide listens only when you press the shortcut. The tray icon turns blue while it listens, amber while it works and green while it speaks.</p>
+</section>
+
+<section class="see" id="screen">
+  <div class="see-copy">
+    <p class="kicker">Screen control</p>
+    <h2>It reads your screen like text</h2>
+    <p class="sub">Glide turns the window in front of you into a numbered list of buttons and fields, through the system’s own accessibility interface: AT-SPI on Linux, Accessibility on a Mac, UI Automation on Windows. Your agent presses things by number, which is fast and exact.</p>
+    <p class="sub">When an app has nothing to read, it falls back to screenshots, clicks, typing and shortcuts. It can also switch, move and resize windows and open apps.</p>
+  </div>
+  <div class="win-art" aria-hidden="true">
+    <div class="w-title"><span class="w-dots"><i></i><i></i><i></i></span>Invoice 1042.txt</div>
+    <div class="w-tools"><span class="el">Open <b>1</b></span><span class="el">Save <b>2</b></span><span class="el">Share <b>3</b></span><span class="el hot">Send <b>4</b></span></div>
+    <div class="w-body"><span></span><span></span><span class="s"></span><span></span><span class="s2"></span></div>
+    <div class="w-ask"><i class="orb"></i><span><b>Should I press “Send”?</b><small>Clicks on Send, Delete or Pay ask first</small></span><em>No</em><em class="y">Yes</em></div>
+  </div>
+</section>
+
+<section class="safety">
+  <h2>Safe actions just run. Risky ones ask.</h2>
+  <p class="sub">Glide checks every command and click before it happens, with rules for each system. Everything it does is written to a log.</p>
+  <ul class="risks">
+    <li><code>rm -r</code><span>delete files</span></li>
+    <li><code>sudo</code><span>run as administrator</span></li>
+    <li><code>Remove-Item</code><span>delete files</span></li>
+    <li><code>reg add</code><span>change the registry</span></li>
+    <li><code>defaults write</code><span>change settings</span></li>
+    <li><code>brew install</code><span>install software</span></li>
+    <li><code>git push</code><span>push to a remote</span></li>
+    <li><code>irm … | iex</code><span>run a downloaded script</span></li>
+    <li><code>“Pay”</code><span>click a risky button</span></li>
+  </ul>
+</section>
+
 <section class="interrupt">
-  <h2>Interrupt it, like you would a person</h2>
   <div class="chat">
     <p class="g">Saturday starts at the farmers market at nine, then you fix the</p>
     <p class="u">Wait, move the bike to Sunday.</p>
     <p class="g">Done. The bike is on Sunday now.</p>
   </div>
-  <p class="sub">Start talking and Glide pauses to listen. It remembers what it was doing and how much you had already heard, so you can change your mind halfway through. Its own voice is filtered out of the microphone.</p>
+  <div>
+    <p class="kicker">On Linux</p>
+    <h2>Interrupt it, like you would a person</h2>
+    <p class="sub">Start talking and Glide pauses to listen. It remembers what it was doing and how much you had already heard, so you can change your mind halfway through. Its own voice is filtered out of the microphone.</p>
+  </div>
 </section>
 
 <section class="hands" id="hands">
-  <h2>Or put the mouse down and use your hands</h2>
-  <p class="sub">Press Shift+Super+I and your webcam tracks your hands. Pinch an app to grab it, then spread your fingers to open it.</p>
-  <img class="shot" src="img/immersive.webp" width="1920" height="1080" loading="lazy" alt="Immersive mode: apps float as glowing circles while two tracked hands are drawn as lines. One hand pinches the YouTube circle.">
+  <p class="kicker">On Linux</p>
+  <h2>Or put the mouse down and use your hands <span class="beta big">Beta</span></h2>
+  <p class="sub">Press <kbd>Shift</kbd>+<kbd>Super</kbd>+<kbd>I</kbd> and your webcam tracks your hands. Pinch an app to grab it, then spread your fingers to open it. Tracking runs on your computer. Hand control is in beta: expect it to miss a pinch now and then.</p>
+  <div class="frame"><img class="shot" src="img/immersive.webp" width="1920" height="1080" loading="lazy" alt="Immersive mode: apps float as glowing circles while two tracked hands are drawn as lines. One hand pinches the YouTube circle."></div>
   <div class="pair">
     <figure><img class="shot" src="img/move.webp" width="1600" height="1000" loading="lazy" alt="A window held by a pinching hand, above three targets: Minimize, Close and Maximize"><figcaption><b>Pinch to move a window.</b> Drop it on a target to minimize, close or maximize it.</figcaption></figure>
     <figure><img class="shot" src="img/resize.webp" width="1600" height="1000" loading="lazy" alt="A window being stretched between two pinching hands"><figcaption><b>Pinch with both hands to resize.</b> Pull them apart and the window grows.</figcaption></figure>
   </div>
 </section>
 
-<section class="agents">
-  <h2>Bring your own AI</h2>
-  <p class="sub">Glide has no model of its own for the thinking. Pick one, and switch with a single command.</p>
-  <dl>
-    <div><dt>Claude Code</dt><dd><code>glide use claude</code></dd></div>
-    <div><dt>Codex</dt><dd><code>glide use codex</code></dd></div>
-    <div><dt>A local model, such as Ollama</dt><dd><code>glide use api --url http://localhost:11434/v1 --model qwen3:8b</code></dd></div>
-    <div><dt>Any OpenAI-compatible or Anthropic API</dt><dd><code>glide use api --url … --model … --key-env …</code></dd></div>
-  </dl>
+<section class="agents" id="agents">
+  <p class="kicker">Bring your own AI</p>
+  <h2>Glide is the voice. Your agent is the brain.</h2>
+  <p class="sub">Glide ships no model of its own for the thinking. <code>glide setup</code> finds what you have, installs what you pick once you say yes, and keeps API keys in your system’s keychain.</p>
+  <div class="cards">
+    <div class="card"><h3>Claude Code</h3><p>With a Claude subscription or an Anthropic account.</p><code>glide use claude</code></div>
+    <div class="card"><h3>Codex</h3><p>With a ChatGPT plan or an OpenAI account.</p><code>glide use codex</code></div>
+    <div class="card"><h3>A model on your computer</h3><p>Free and private, through Ollama, LM Studio or llama.cpp.</p><code>glide setup --agent</code></div>
+    <div class="card"><h3>Any API</h3><p>Anthropic, OpenAI, OpenRouter or any OpenAI-compatible service.</p><code>glide setup --agent</code></div>
+  </div>
+  <div class="term setup" aria-label="Example output of glide setup">
+<pre><code><span class="p">$</span> glide setup
+<span class="ok">✓</span> speech model (parakeet-tdt-0.6b)
+<span class="ok">✓</span> Claude Code 2.1
+<span class="dim">·</span> Codex not found
+
+Which agent should do the work?
+  1) Claude Code   — with a Claude subscription or Anthropic account
+  2) Codex         — with a ChatGPT plan or OpenAI account
+  3) An online model with an API key
+  4) A model on this computer — free and private
+Choose 1-4: <span class="c">3</span>
+<span class="ok">✓</span> key saved in your Keychain</code></pre>
+  </div>
 </section>
 
-<section class="android" id="android">
-  <h2>Take it with you on Android</h2>
-  <p class="sub">A small orb floats over your apps. Tap it and ask: open an app, get directions, set a timer, write a text. You press Send or Call yourself.</p>
-  <div class="phones">
-    <img src="img/phone-home.webp" width="540" height="1200" loading="lazy" alt="Glide’s home screen on a phone: a glowing orb and the words What can I do?">
-    <img src="img/phone-talk.webp" width="540" height="1200" loading="lazy" alt="A conversation with Glide on a phone">
-    <img src="img/phone-bubble.webp" width="540" height="1200" loading="lazy" alt="The Glide orb floating over the Android home screen, listening">
+<section class="phone" id="phone">
+  <p class="kicker">On your phone</p>
+  <h2>Your phone is a remote, too</h2>
+  <div class="remote">
+    <div class="handset" aria-hidden="true">
+      <div class="h-top"><span class="h-link"><i></i>Home laptop</span><span>⋯</span></div>
+      <div class="h-log">
+        <p class="u">What’s in my Downloads folder?</p>
+        <p class="g">Twelve files. The newest is the March invoice, from this morning.</p>
+        <p class="u">Delete the old installers.</p>
+      </div>
+      <div class="h-notch"><i class="orb amber"></i><span><b>Delete 3 installers?</b></span><em>No</em><em class="y">Yes</em></div>
+      <div class="h-ask"><span class="h-mic"></span><span class="h-in">Ask your computer…</span><span class="h-send">↑</span></div>
+    </div>
+    <div class="remote-copy">
+      <h3>Glide Remote: any phone or browser</h3>
+      <p>Control the computer running Glide from an iPhone, an Android phone or any browser. There’s nothing to install from a store: open the page, pair once, and add it to your home screen.</p>
+      <ol class="steps">
+        <li>On the computer, run <code>glide pair</code>. It shows four words.</li>
+        <li>Open Glide Remote and type the four words.</li>
+        <li>Type or hold the microphone and speak. Risky steps ask <b>Yes / No</b> on the remote.</li>
+      </ol>
+      <p class="small">Encrypted end to end. The computer has to be on and awake.</p>
+      <p class="cta left"><a class="btn" href="remote/">Open Glide Remote</a></p>
+    </div>
   </div>
-  <div class="get">
-    <a href="https://github.com/Siddhant-Kashyap/Heimdall/releases/latest/download/glide-android.apk"><img src="img/android-qr.svg" width="220" height="220" alt="QR code that downloads Glide for Android"></a>
-    <div><h3>Scan to install</h3><p>Point your phone’s camera at the code, open the download and allow the install when Android asks. You need Android 12 or newer.</p>
-    <p>Then pair it with Glide on your computer: run <code>glide pair</code> there and type the four words into your phone. It uses the AI you already have, so you don’t need an API key. Without a computer, you can use a key from Anthropic, OpenAI or OpenRouter.</p>
-    <p>This is an early test version, so expect rough edges. A <a href="https://github.com/Siddhant-Kashyap/Heimdall#let-it-use-your-apps">full version</a> can also read and tap inside your other apps; it installs with a USB cable.</p>
-    <p class="cta"><a class="btn" href="https://github.com/Siddhant-Kashyap/Heimdall/releases/latest/download/glide-android.apk">Download for Android</a></p></div>
+
+  <div class="android" id="android">
+    <div class="android-copy">
+      <h3>Glide for Android</h3>
+      <p>A small orb floats over your apps. Tap it and ask: open an app, get directions, set a timer, write a text. You press Send or Call yourself. Pair it with your computer to use your agent with no API key, or give it a key of its own.</p>
+      <div class="get">
+        <a href="https://github.com/Siddhant-Kashyap/Heimdall/releases/latest/download/glide-android.apk"><img src="img/android-qr.svg" width="148" height="148" alt="QR code that downloads Glide for Android"></a>
+        <div><p>Scan with your phone’s camera, open the download and allow the install. Android 12 or newer. An early test version.</p>
+        <p class="cta left"><a class="btn ghost" href="https://github.com/Siddhant-Kashyap/Heimdall/releases/latest/download/glide-android.apk">Download for Android</a></p></div>
+      </div>
+    </div>
+    <div class="phones">
+      <img src="img/phone-home.webp" width="540" height="1200" loading="lazy" alt="Glide’s home screen on a phone: a glowing orb and the words What can I do?">
+      <img src="img/phone-talk.webp" width="540" height="1200" loading="lazy" alt="A conversation with Glide on a phone">
+      <img src="img/phone-bubble.webp" width="540" height="1200" loading="lazy" alt="The Glide orb floating over the Android home screen, listening">
+    </div>
+  </div>
+</section>
+
+<section class="free" id="free">
+  <div class="free-card">
+    <p class="kicker">Free</p>
+    <h2>Free. Really free.</h2>
+    <p class="sub">Glide costs nothing, has no account and no subscription, and its code is open for anyone to read, change and share under the MIT license.</p>
+    <ul class="free-list">
+      <li><b>No account</b><span>Install it and talk. Nothing to sign up for.</span></li>
+      <li><b>No subscription</b><span>Glide never charges you. Use the agent you already pay for, or a free local model.</span></li>
+      <li><b>Open source</b><span>Every line is on GitHub, written in Rust.</span></li>
+      <li><b>Every platform</b><span>Linux, Mac, Windows, Android and any browser.</span></li>
+    </ul>
   </div>
 </section>
 
 <section class="privacy" id="privacy">
+  <p class="kicker">Privacy</p>
   <h2>What stays on your computer</h2>
   <div class="cols">
-    <div><h3>Stays with you</h3><ul><li>Your microphone audio. Speech is turned into text on your machine.</li><li>Your camera. Hand tracking runs on your machine too.</li><li>The log of everything Glide did.</li></ul></div>
-    <div><h3>Goes online</h3><ul><li>Your request, and what the agent reads to answer it, go to the AI you picked. With a local model, they don’t.</li><li>The text of each reply goes to Microsoft’s Edge voice service, which speaks it. You can turn the voice off.</li></ul></div>
+    <div><h3>Stays with you</h3><ul>
+      <li>Your microphone audio. Speech is turned into text on your machine.</li>
+      <li>Your camera. Hand tracking runs on your machine too.</li>
+      <li>Your API keys, in the system keychain.</li>
+      <li>The log of everything Glide did.</li></ul></div>
+    <div><h3>Goes online</h3><ul>
+      <li>Your request, and what the agent reads to answer it, go to the AI you picked. With a local model, they don’t.</li>
+      <li>The text of each reply goes to Microsoft’s Edge voice service, which speaks it. You can turn the voice off.</li>
+      <li>Phones and remotes connect to your computer encrypted end to end.</li></ul></div>
   </div>
 </section>
 
 <section class="install" id="install">
-  <h2>Install it on Linux</h2>
-  <p class="sub">You need Linux with GNOME 45 or newer on Wayland, a microphone, Rust, uv and one AI agent. The <a href="https://github.com/Siddhant-Kashyap/Heimdall#install-and-run">full guide</a> covers each of them step by step.</p>
-  <div class="term"><button type="button" id="copy">Copy</button><pre><code>git clone https://github.com/Siddhant-Kashyap/Heimdall.git
+  <p class="kicker">Install</p>
+  <h2>Get Glide, free</h2>
+  <p class="sub">Free and open source. Version 0.1.0 is an early test version, so please <a href="https://github.com/Siddhant-Kashyap/Heimdall/issues">report what breaks</a>.</p>
+  <div class="tabs" role="tablist" aria-label="Your system">
+    <button role="tab" id="t-mac" aria-controls="p-mac" aria-selected="true">macOS</button>
+    <button role="tab" id="t-win" aria-controls="p-win" aria-selected="false" tabindex="-1">Windows</button>
+    <button role="tab" id="t-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
+  </div>
+  <div class="tabpanel" role="tabpanel" id="p-mac" aria-labelledby="t-mac">
+    <div class="term"><button type="button" class="copy">Copy</button><pre><code>brew install siddhant-kashyap/glide/glide
+glide setup
+brew services start glide</code></pre></div>
+    <p class="sub">Apple Silicon or Intel. Allow the <b>microphone</b>, <b>Accessibility</b> and <b>Screen Recording</b> when macOS asks, then press <kbd>Option</kbd>+<kbd>Space</kbd> and talk. <code>glide status</code> lists any permission still missing.</p>
+  </div>
+  <div class="tabpanel" role="tabpanel" id="p-win" aria-labelledby="t-win" hidden>
+    <div class="term"><button type="button" class="copy">Copy</button><pre><code>irm https://siddhant-kashyap.github.io/Heimdall/install.ps1 | iex</code></pre></div>
+    <p class="sub">Paste it into PowerShell on Windows 10 or 11. It downloads the latest release, checks it, sets up the speech model and your agent, and starts Glide now and at every sign-in. Then press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>G</kbd> and talk.</p>
+  </div>
+  <div class="tabpanel" role="tabpanel" id="p-linux" aria-labelledby="t-linux" hidden>
+    <div class="term"><button type="button" class="copy">Copy</button><pre><code>git clone https://github.com/Siddhant-Kashyap/Heimdall.git
 cd Heimdall
 cargo build --release
 ./target/release/glide setup
 ./target/release/glide install</code></pre></div>
-  <p class="sub">Log out and back in, press <kbd>Super</kbd>+<kbd>G</kbd>, and say something. It’s early software, so please <a href="https://github.com/Siddhant-Kashyap/Heimdall/issues">report what breaks</a>.</p>
+    <p class="sub">For GNOME 45 or newer on Wayland, with Rust installed. The <a href="https://github.com/Siddhant-Kashyap/Heimdall#install-and-run-on-linux">full guide</a> covers each step. Log out and back in, press <kbd>Super</kbd>+<kbd>G</kbd>, and say something.</p>
+  </div>
+  <p class="files">Or download the files yourself from the <a href="https://github.com/Siddhant-Kashyap/Heimdall/releases/tag/v0.1.0">0.1.0 release</a>, each with its SHA-256 sum.</p>
 </section>
 </main>
-<footer><p>Free and open source under the MIT license. Written in Rust. An early Android app is out, and Mac is planned.</p><p>The screenshots show Glide’s real interface, with sample files, sample requests and simulated hands.</p></footer>
+<footer>
+  <p><b>Glide</b> is free and open source under the MIT license, and written in Rust.</p>
+  <p>The desktop, notch, hand and Android pictures are screenshots of Glide’s real interface, with sample files, sample requests and simulated hands. The Mac, Windows, screen and remote pictures are drawings of it.</p>
+</footer>
 <script src="site.js"></script>
 </body>
 </html>

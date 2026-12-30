@@ -1,4 +1,6 @@
-//! GNOME custom keyboard shortcuts that run `glide toggle` / `glide stop`.
+//! GNOME custom keyboard shortcuts that run `glide toggle` / `glide stop`. On macOS and
+//! Windows the daemon owns its shortcuts (see the tray).
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 use anyhow::{bail, Context, Result};
 use glide_core::Config;
@@ -8,8 +10,23 @@ const KEY: &str = "custom-keybindings";
 const BASE: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings";
 
 pub async fn run(remove: bool) -> Result<()> {
-    let exe = std::env::current_exe().context("locating the glide binary")?;
-    install(remove, &exe.display().to_string()).await
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = remove;
+        let (talk, stop) = crate::tray::shortcuts(&Config::load()?);
+        println!(
+            "Glide's shortcuts are built in: {} to talk, {} to stop.",
+            glide_tray::shortcut_label(&talk),
+            glide_tray::shortcut_label(&stop)
+        );
+        println!("Change them with `shortcut` and `stop_shortcut` under [voice] in {}.", glide_core::paths::config_file().display());
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let exe = std::env::current_exe().context("locating the glide binary")?;
+        install(remove, &exe.display().to_string()).await
+    }
 }
 
 /// Points the shortcuts at `exe` (or removes them).

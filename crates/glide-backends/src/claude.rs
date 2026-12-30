@@ -12,6 +12,11 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
+/// Glide's extra instructions for Claude, as a file (used on Windows; one per daemon).
+fn prompt_file() -> PathBuf {
+    std::env::temp_dir().join(format!("glide-claude-prompt-{}.txt", std::process::id()))
+}
+
 use crate::{Backend, BackendEvent, ClaudeParser};
 
 const INTERRUPT_GRACE: Duration = Duration::from_secs(2);
@@ -99,8 +104,14 @@ impl ClaudeCode {
                 a.push("none".into());
             }
         }
-        a.push("--append-system-prompt".into());
-        a.push(c.append_system_prompt.clone());
+        // A Windows `.cmd` script cannot receive a multi-line argument: pass a file there.
+        if cfg!(windows) {
+            a.push("--append-system-prompt-file".into());
+            a.push(prompt_file().display().to_string());
+        } else {
+            a.push("--append-system-prompt".into());
+            a.push(c.append_system_prompt.clone());
+        }
         if let Some(id) = resume {
             a.push("--resume".into());
             a.push(id.to_string());
@@ -111,8 +122,11 @@ impl ClaudeCode {
 
     fn spawn(&mut self) -> Result<()> {
         let args = self.build_args(self.session_id.as_deref());
+        if cfg!(windows) {
+            std::fs::write(prompt_file(), &self.cfg.append_system_prompt).context("writing Glide's instructions for Claude")?;
+        }
         tracing::info!(resume = ?self.session_id, "starting claude");
-        let mut child = Command::new(&self.cfg.bin)
+        let mut child = Command::new(crate::find_program(&self.cfg.bin))
             .args(&args)
             .current_dir(&self.cfg.cwd)
             .stdin(Stdio::piped())

@@ -1,13 +1,12 @@
-//! `glide setup`: config, speech engine, models, backend check.
+//! `glide setup`: config, speech models, and the agent (see `agents`).
 
-use std::path::Path;
-
-use anyhow::{bail, Result};
+use anyhow::Result;
 use glide_core::{paths, Config};
 
 const MODELS_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models";
 
-pub async fn run() -> Result<()> {
+/// `agent`: ask which agent to use even if the current one works.
+pub async fn run(agent: bool) -> Result<()> {
     let cfg_file = paths::config_file();
     if !cfg_file.exists() {
         std::fs::create_dir_all(paths::config_dir())?;
@@ -16,19 +15,7 @@ pub async fn run() -> Result<()> {
     } else {
         println!("✓ config at {}", cfg_file.display());
     }
-    let cfg = Config::load()?;
-
-    // Text-to-speech engine.
-    let venv = paths::tts_venv();
-    if which("uv").is_none() {
-        println!("✗ `uv` not found. Install it: curl -LsSf https://astral.sh/uv/install.sh | sh");
-    } else {
-        if !paths::tts_venv_python().exists() {
-            run_cmd("uv", &["venv", "-q", &venv.display().to_string()]).await?;
-        }
-        run_cmd("uv", &["pip", "install", "-q", "-p", &venv.display().to_string(), "edge-tts"]).await?;
-        println!("✓ speech output ready ({})", venv.display());
-    }
+    let mut cfg = Config::load()?;
 
     // Speech-to-text + voice activity models.
     let models = paths::models_dir();
@@ -36,51 +23,40 @@ pub async fn run() -> Result<()> {
     let vad = paths::vad_model();
     if !vad.exists() {
         println!("… downloading voice detector (0.6 MB)");
-        let tmp = vad.with_extension("part");
-        run_cmd("curl", &["-sSLf", "-o", &tmp.display().to_string(), &format!("{MODELS_URL}/silero_vad.onnx")]).await?;
-        std::fs::rename(&tmp, &vad)?;
+        crate::download::file(&format!("{MODELS_URL}/silero_vad.onnx"), &vad).await?;
     }
     println!("✓ voice detector");
     let stt_dir = cfg.stt_model_dir();
     if !stt_dir.join("tokens.txt").exists() {
         println!("… downloading speech model {} (~480 MB, one time)", cfg.voice.stt_model);
-        let url = format!("{MODELS_URL}/{}.tar.bz2", cfg.voice.stt_model);
-        let script = format!(
-            "set -o pipefail; curl -SLf --progress-bar '{url}' | tar xj -C '{}'",
-            models.display()
-        );
-        run_cmd("bash", &["-c", &script]).await?;
+        crate::download::tar_bz2(&format!("{MODELS_URL}/{}.tar.bz2", cfg.voice.stt_model), &models).await?;
     }
     println!("✓ speech model ({})", cfg.voice.stt_model);
 
-    // Backends.
-    match tokio::process::Command::new(&cfg.backend.codex.bin).arg("--version").output().await {
-        Ok(o) if o.status.success() => println!("✓ Codex {}", String::from_utf8_lossy(&o.stdout).trim()),
-        _ => println!("· Codex not found (optional)"),
-    }
-
-    match tokio::process::Command::new(&cfg.backend.claude.bin).arg("--version").output().await {
-        Ok(o) if o.status.success() => {
-            println!("✓ Claude Code {}", String::from_utf8_lossy(&o.stdout).trim())
+    // The agent.
+    let found = crate::agents::find(&cfg).await;
+    for (name, v) in [("Claude Code", &found.claude), ("Codex", &found.codex)] {
+        match v {
+            Some(v) => println!("✓ {name} {v}"),
+            None => println!("· {name} not found"),
         }
-        _ => println!("✗ Claude Code not found. Install it, then run `claude` once to log in."),
     }
-    println!("\nNext:  glide hotkeys   (then start `glide daemon` and press {})", cfg.voice.hotkey);
-    Ok(())
-}
-
-pub fn which(bin: &str) -> Option<std::path::PathBuf> {
-    std::env::var_os("PATH")?
-        .to_str()?
-        .split(':')
-        .map(|d| Path::new(d).join(bin))
-        .find(|p| p.is_file())
-}
-
-async fn run_cmd(bin: &str, args: &[&str]) -> Result<()> {
-    let st = tokio::process::Command::new(bin).args(args).status().await?;
-    if !st.success() {
-        bail!("`{bin}` failed");
+    let ready = crate::agents::ready(&cfg, &found);
+    if ready && !agent {
+        println!("✓ Glide uses {}  (to change: glide setup --agent)", cfg.backend.active);
+    } else if crate::agents::interactive() {
+        if !ready {
+            println!("✗ the chosen agent ({}) can't run yet", cfg.backend.active);
+        }
+        crate::agents::choose(&mut cfg, &found).await?;
+    } else {
+        println!("✗ the chosen agent ({}) can't run yet; run `glide setup` in a terminal to pick one", cfg.backend.active);
+    }
+    if cfg!(target_os = "linux") {
+        println!("\nNext:  glide hotkeys   (then start `glide daemon` and press {})", cfg.voice.hotkey);
+    } else {
+        let (talk, _) = crate::tray::shortcuts(&cfg);
+        println!("\nNext:  glide install   (Glide starts now and at every sign-in; press {} to talk)", glide_tray::shortcut_label(&talk));
     }
     Ok(())
 }
