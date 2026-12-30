@@ -8,7 +8,8 @@ use futures_util::StreamExt;
 
 /// Downloads `url` to `dest` (through `dest.part`), printing progress for big files.
 pub async fn file(url: &str, dest: &Path) -> Result<()> {
-    let part = dest.with_extension("part");
+    // Named for this process, so `glide setup` and the daemon can download at the same time.
+    let part = dest.with_extension(format!("{}.part", std::process::id()));
     let resp = reqwest::get(url).await.with_context(|| format!("downloading {url}"))?;
     if !resp.status().is_success() {
         bail!("downloading {url}: {}", resp.status());
@@ -44,7 +45,7 @@ pub async fn file(url: &str, dest: &Path) -> Result<()> {
 
 /// Downloads a `.tar.bz2` and unpacks it into `dir`.
 pub async fn tar_bz2(url: &str, dir: &Path) -> Result<()> {
-    let archive = dir.join(".download.tar.bz2");
+    let archive = dir.join(format!(".download-{}.tar.bz2", std::process::id()));
     file(url, &archive).await?;
     println!("  unpacking…");
     let (a, d) = (archive.clone(), dir.to_path_buf());

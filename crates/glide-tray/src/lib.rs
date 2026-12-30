@@ -12,6 +12,8 @@ pub enum State {
     Speaking,
     /// Waiting for a yes or no to this question.
     Asking(String),
+    /// Getting ready, e.g. downloading the speech model; the text says what is happening.
+    Busy(String),
 }
 
 /// What the user chose, from a shortcut or the menu.
@@ -67,6 +69,7 @@ pub fn colour(state: &State) -> [u8; 3] {
         State::Thinking => [0xf2, 0xb1, 0x34],
         State::Speaking => [0x3c, 0xc4, 0x7c],
         State::Asking(_) => [0xff, 0x7a, 0x45],
+        State::Busy(_) => [0x8f, 0x7c, 0xff],
     }
 }
 

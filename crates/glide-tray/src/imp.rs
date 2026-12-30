@@ -167,6 +167,7 @@ fn show(tray: &Option<TrayIcon>, items: &Items, state: &State) {
             let q: String = q.chars().take(60).collect();
             format!("Asks: {q}")
         }
+        State::Busy(what) => what.clone(),
     };
     items.status.set_text(&text);
     let asking = matches!(state, State::Asking(_));

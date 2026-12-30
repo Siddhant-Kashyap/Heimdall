@@ -5,19 +5,15 @@ use glide_core::{paths, Config};
 
 const MODELS_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models";
 
-/// `agent`: ask which agent to use even if the current one works.
-pub async fn run(agent: bool) -> Result<()> {
-    let cfg_file = paths::config_file();
-    if !cfg_file.exists() {
-        std::fs::create_dir_all(paths::config_dir())?;
-        std::fs::write(&cfg_file, Config::default_toml())?;
-        println!("✓ wrote default config to {}", cfg_file.display());
-    } else {
-        println!("✓ config at {}", cfg_file.display());
-    }
-    let mut cfg = Config::load()?;
+/// Whether the voice detector and speech model are both on disk (the daemon checks this on
+/// macOS and Windows).
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+pub fn models_ready(cfg: &Config) -> bool {
+    paths::vad_model().exists() && cfg.stt_model_dir().join("tokens.txt").exists()
+}
 
-    // Speech-to-text + voice activity models.
+/// Downloads the voice detector and the speech-to-text model if they are missing.
+pub async fn ensure_models(cfg: &Config) -> Result<()> {
     let models = paths::models_dir();
     std::fs::create_dir_all(&models)?;
     let vad = paths::vad_model();
@@ -32,6 +28,23 @@ pub async fn run(agent: bool) -> Result<()> {
         crate::download::tar_bz2(&format!("{MODELS_URL}/{}.tar.bz2", cfg.voice.stt_model), &models).await?;
     }
     println!("✓ speech model ({})", cfg.voice.stt_model);
+
+    Ok(())
+}
+
+/// `agent`: ask which agent to use even if the current one works.
+pub async fn run(agent: bool) -> Result<()> {
+    let cfg_file = paths::config_file();
+    if !cfg_file.exists() {
+        std::fs::create_dir_all(paths::config_dir())?;
+        std::fs::write(&cfg_file, Config::default_toml())?;
+        println!("✓ wrote default config to {}", cfg_file.display());
+    } else {
+        println!("✓ config at {}", cfg_file.display());
+    }
+    let mut cfg = Config::load()?;
+
+    ensure_models(&cfg).await?;
 
     // The agent.
     let found = crate::agents::find(&cfg).await;
