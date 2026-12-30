@@ -289,6 +289,29 @@ async fn daemon(tray: Option<tray::Link>) -> Result<()> {
     let mut listener = local::Listener::bind().await?;
     let cfg = Config::load()?;
     let rt = build_runtime(&cfg, true, true).await?;
+    // macOS and Windows: if `glide setup` hasn't fetched the speech model yet (a Homebrew
+    // install, say), fetch it now and show that in the menu.
+    #[cfg(any(target_os = "macos", windows))]
+    if let Some(handle) = tray.as_ref().map(|t| t.handle.clone()) {
+        if !setup::models_ready(&cfg) {
+            let cfg = cfg.clone();
+            tokio::spawn(async move {
+                use glide_tray::State;
+                handle.set(State::Busy("Downloading the speech model (480 MB)…".into()));
+                tracing::info!("speech model missing: downloading it");
+                match setup::ensure_models(&cfg).await {
+                    Ok(()) => {
+                        tracing::info!("speech model ready");
+                        handle.set(State::Idle);
+                    }
+                    Err(e) => {
+                        tracing::warn!("speech model download failed: {e:#}");
+                        handle.set(State::Busy("Speech model download failed: run glide setup".into()));
+                    }
+                }
+            });
+        }
+    }
     let quit = tray.map(|t| t.start(&rt));
     eprintln!("glide daemon ready · backend: {} · socket: {}", rt.backend_name(), local::address());
     // macOS: ask for Accessibility and Screen Recording now (the system shows its prompts once).

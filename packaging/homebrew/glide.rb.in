@@ -31,6 +31,7 @@ class Glide < Formula
     <<~EOS
       Set Glide up (speech models, and the agent that does the work):
         glide setup
+      (If you skip this, Glide downloads the speech model, 480 MB, the first time it starts.)
       Then start it now and at every login:
         brew services start glide
       Press Option+Space to talk. macOS asks once to let Glide use the microphone,
